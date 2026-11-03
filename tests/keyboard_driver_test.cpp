@@ -112,6 +112,35 @@ int main() {
   auto ultrawide=bbr::ToMenuPoint(1720,720,3440,1440);
   Check(ultrawide.valid && ultrawide.x==320 && ultrawide.y==240,"ultrawide pillarbox maps UI centre");
   Check(!bbr::ToMenuPoint(20,720,3440,1440).valid,"pillarbox bars reject mouse hits");
+  auto cropped=bbr::ToMenuPoint(960,540,1920,1080,4.f/3.f);
+  Check(cropped.valid && cropped.x==320 && cropped.y==240,"4:3 crop maps UI centre");
+  Check(!bbr::ToMenuPoint(200,540,1920,1080,4.f/3.f).valid,"4:3 pillarbox bars reject mouse hits");
+  auto cropped_corner=bbr::ToMenuPoint(240,0,1920,1080,4.f/3.f);
+  Check(cropped_corner.valid && cropped_corner.x==0 && cropped_corner.y==0,"4:3 crop left edge is UI x=0");
+  auto window43=bbr::ToMenuPoint(720,540,1440,1080,4.f/3.f);
+  Check(window43.valid && window43.x==320 && window43.y==240,"4:3 window maps UI centre");
+  {
+    auto plan=bbr::PlanAspect(bbr::AspectRatio::k16x9,bbr::AspectMethod::kCrop,1080);
+    Check(plan.guest_width==1920 && plan.guest_height==1080 && plan.window_width==1920 &&
+          std::string(plan.source_aspect)=="display" && !*plan.crop_aspect,
+          "16:9 plan keeps the original video mode and presenter defaults");
+    plan=bbr::PlanAspect(bbr::AspectRatio::k4x3,bbr::AspectMethod::kCrop,1080);
+    Check(plan.guest_width==1920 && plan.guest_height==1080 && plan.window_width==1440 &&
+          std::string(plan.crop_aspect)=="4:3","4:3 crop keeps the 16:9 guest and crops on present");
+    plan=bbr::PlanAspect(bbr::AspectRatio::k4x3,bbr::AspectMethod::kNative,720);
+    Check(plan.guest_width==960 && plan.guest_height==720 && std::string(plan.source_aspect)=="auto" &&
+          plan.guest_width*3==plan.guest_height*4,"native 4:3 reports a standard (non-widescreen) mode");
+    plan=bbr::PlanAspect(bbr::AspectRatio::k21x9,bbr::AspectMethod::kCrop,1080);
+    Check(plan.guest_width==2560 && plan.guest_height==1080 && plan.window_width==2560,
+          "21:9 reports 2560x1080");
+    plan=bbr::PlanAspect(bbr::AspectRatio::k32x9,bbr::AspectMethod::kCrop,2160);
+    Check(plan.guest_width<=4094 && plan.guest_height<2160 && plan.window_width==7680 &&
+          plan.guest_width*9>=plan.guest_height*32-32,"32:9 guest mode stays inside the 4095 limit");
+    Check(bbr::ParseAspectRatio("bogus")==bbr::AspectRatio::k16x9 &&
+          bbr::ParseAspectRatio("21:9")==bbr::AspectRatio::k21x9 &&
+          bbr::ParseAspectMethod("native")==bbr::AspectMethod::kNative &&
+          bbr::ParseAspectMethod("")==bbr::AspectMethod::kCrop,"aspect settings parse with safe fallbacks");
+  }
   bbr::PublishMenuMouse({10,20,true},true);
   bbr::PublishMenuMouse({11,21,true},false);
   auto mouse=bbr::TakeMenuMouse();

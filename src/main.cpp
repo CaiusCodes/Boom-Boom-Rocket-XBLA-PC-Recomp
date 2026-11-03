@@ -51,6 +51,16 @@ void BBR_ResetDisplaySettings() {
   BoomBoomRocketApp::SetPcShowFps(false);
 }
 
+REXCVAR_DEFINE_STRING(bbr_aspect_ratio, "16:9", "BBR/Display",
+                      "Picture shape: 16:9, 4:3, 21:9 or 32:9 (21:9 and 32:9 are experimental)")
+    .allowed({"16:9", "4:3", "21:9", "32:9"})
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+REXCVAR_DEFINE_STRING(bbr_aspect_method, "crop", "BBR/Display",
+                      "4:3 method: crop (show the centre of the 16:9 picture) or native "
+                      "(report a standard 4:3 TV to the game)")
+    .allowed({"crop", "native"})
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
 REXCVAR_DEFINE_BOOL(bbr_runtime_shortcuts, false, "BBR/Diagnostics",
                    "Enable ReXGlue overlay/console shortcuts for troubleshooting")
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);

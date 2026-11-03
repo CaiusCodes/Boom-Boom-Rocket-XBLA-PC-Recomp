@@ -819,6 +819,279 @@
           ]
         }
       ]
+    },
+    {
+      "file": "src/ui/presenter.cpp",
+      "rawSha256": "59FBDFBBE8EEA7D589976BF1FD019D786CC7F1BBED154C6A6A16E18ADBDAD8D4",
+      "patchedSha256": "3EFE744B3F9D8B4C30F12C6211483D52BA3DAE3A26EDDAD24C101B180FCC5852",
+      "edits": [
+        {
+          "index": 87,
+          "remove": 0,
+          "insert": [
+            "REXCVAR_DEFINE_STRING(present_source_aspect, \"display\", \"UI/Presenter\",",
+            "                      \"Aspect ratio of the guest image: display (guest video mode), frontbuffer \"",
+            "                      \"(square guest pixels) or auto (frontbuffer when the guest ignored the \"",
+            "                      \"video mode aspect)\")",
+            "    .allowed({\"display\", \"frontbuffer\", \"auto\"})",
+            "    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);",
+            "",
+            "REXCVAR_DEFINE_STRING(present_crop_aspect, \"\", \"UI/Presenter\",",
+            "                      \"Crop the guest image to this aspect ratio (for example 4:3) and \"",
+            "                      \"letterbox/pillarbox the result; empty disables cropping\")",
+            "    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);",
+            ""
+          ]
+        },
+        {
+          "index": 89,
+          "remove": 0,
+          "insert": [
+            "",
+            "// Parses \"W:H\" with small positive integers. Returns false for anything else.",
+            "bool ParsePresentAspect(const std::string& text, uint32_t& x, uint32_t& y) {",
+            "  const size_t colon = text.find(':');",
+            "  if (colon == std::string::npos || !colon || colon + 1 >= text.size()) {",
+            "    return false;",
+            "  }",
+            "  uint64_t parsed[2] = {};",
+            "  for (int part = 0; part < 2; ++part) {",
+            "    const size_t begin = part ? colon + 1 : 0;",
+            "    const size_t end = part ? text.size() : colon;",
+            "    for (size_t i = begin; i < end; ++i) {",
+            "      if (!std::isdigit(static_cast<unsigned char>(text[i])) || parsed[part] > 100000) {",
+            "        return false;",
+            "      }",
+            "      parsed[part] = parsed[part] * 10 + uint64_t(text[i] - '0');",
+            "    }",
+            "  }",
+            "  if (!parsed[0] || !parsed[1] || parsed[0] > 100000 || parsed[1] > 100000) {",
+            "    return false;",
+            "  }",
+            "  x = uint32_t(parsed[0]);",
+            "  y = uint32_t(parsed[1]);",
+            "  return true;",
+            "}"
+          ]
+        },
+        {
+          "index": 897,
+          "remove": 0,
+          "insert": [
+            "  // Aspect ratio of the guest image. By default it is the guest video mode's",
+            "  // display aspect ratio. A title that ignores a non-16:9 video mode keeps",
+            "  // presenting its native frontbuffer; \"auto\" then preserves the frontbuffer's",
+            "  // square pixels instead of stretching it to the reported display shape.",
+            "  uint32_t source_aspect_x = properties.display_aspect_ratio_x;",
+            "  uint32_t source_aspect_y = properties.display_aspect_ratio_y;",
+            "  {",
+            "    const std::string source_aspect_mode = REXCVAR_GET(present_source_aspect);",
+            "    const uint64_t frontbuffer_cross = uint64_t(properties.frontbuffer_width) * source_aspect_y;",
+            "    const uint64_t display_cross = uint64_t(properties.frontbuffer_height) * source_aspect_x;",
+            "    const uint64_t cross_difference = frontbuffer_cross > display_cross",
+            "                                          ? frontbuffer_cross - display_cross",
+            "                                          : display_cross - frontbuffer_cross;",
+            "    const bool mismatch = cross_difference * 100 > display_cross;",
+            "    const bool use_frontbuffer =",
+            "        source_aspect_mode == \"frontbuffer\" || (source_aspect_mode == \"auto\" && mismatch);",
+            "    if (use_frontbuffer) {",
+            "      source_aspect_x = properties.frontbuffer_width;",
+            "      source_aspect_y = properties.frontbuffer_height;",
+            "    }",
+            "    static std::atomic<uint64_t> logged_aspect_key{0};",
+            "    const uint64_t aspect_key = (uint64_t(properties.frontbuffer_width) << 48) ^",
+            "                                (uint64_t(properties.frontbuffer_height) << 32) ^",
+            "                                (uint64_t(properties.display_aspect_ratio_x) << 16) ^",
+            "                                uint64_t(properties.display_aspect_ratio_y) ^",
+            "                                (use_frontbuffer ? 1ull << 63 : 0);",
+            "    if (logged_aspect_key.exchange(aspect_key) != aspect_key) {",
+            "      REXLOG_INFO(",
+            "          \"Presenter: guest frontbuffer {}x{}, guest display {}x{}; aspect mode {} uses {}\",",
+            "          properties.frontbuffer_width, properties.frontbuffer_height,",
+            "          properties.display_aspect_ratio_x, properties.display_aspect_ratio_y,",
+            "          source_aspect_mode, use_frontbuffer ? \"frontbuffer\" : \"display\");",
+            "    }",
+            "  }",
+            "",
+            "  // Optional crop: fit a box of the crop aspect ratio inside the surface, then",
+            "  // make the guest image cover that box. Parts of the image outside the box are",
+            "  // cleared by the letterbox pass, which runs after the final effect draw.",
+            "  uint32_t crop_aspect_x = 0, crop_aspect_y = 0;",
+            "  const bool crop = ParsePresentAspect(REXCVAR_GET(present_crop_aspect), crop_aspect_x,",
+            "                                       crop_aspect_y);",
+            "  int32_t visible_x = 0, visible_y = 0;",
+            "  uint32_t visible_width = surface_width_in_paint_connection_;",
+            "  uint32_t visible_height = surface_height_in_paint_connection_;",
+            ""
+          ]
+        },
+        {
+          "index": 901,
+          "remove": 2,
+          "insert": [
+            "  if (crop) {",
+            "    if (uint64_t(surface_width_in_paint_connection_) * crop_aspect_y >",
+            "        uint64_t(surface_height_in_paint_connection_) * crop_aspect_x) {",
+            "      visible_width =",
+            "          rescale_unsigned(surface_height_in_paint_connection_, crop_aspect_x, crop_aspect_y);",
+            "    } else {",
+            "      visible_height =",
+            "          rescale_unsigned(surface_width_in_paint_connection_, crop_aspect_y, crop_aspect_x);",
+            "    }",
+            "    visible_x = (int32_t(surface_width_in_paint_connection_) - int32_t(visible_width)) / 2;",
+            "    visible_y = (int32_t(surface_height_in_paint_connection_) - int32_t(visible_height)) / 2;",
+            "    if (uint64_t(visible_width) * source_aspect_y > uint64_t(visible_height) * source_aspect_x) {",
+            "      // The box is wider than the image - fill the width, crop top and bottom.",
+            "      output_width = visible_width;",
+            "      output_height = rescale_unsigned(visible_width, source_aspect_y, source_aspect_x);",
+            "    } else {",
+            "      // The box is narrower than the image - fill the height, crop the sides.",
+            "      output_height = visible_height;",
+            "      output_width = rescale_unsigned(visible_height, source_aspect_x, source_aspect_y);",
+            "    }",
+            "    flow.output_x = visible_x + (int32_t(visible_width) - int32_t(output_width)) / 2;",
+            "    flow.output_y = visible_y + (int32_t(visible_height) - int32_t(output_height)) / 2;",
+            "  } else if (uint64_t(surface_width_in_paint_connection_) * source_aspect_y >",
+            "             uint64_t(surface_height_in_paint_connection_) * source_aspect_x) {"
+          ]
+        },
+        {
+          "index": 916,
+          "remove": 2,
+          "insert": [
+            "        rescale_unsigned(surface_width_in_paint_connection_, source_aspect_y, source_aspect_x);"
+          ]
+        },
+        {
+          "index": 926,
+          "remove": 2,
+          "insert": [
+            "                                      source_aspect_x, source_aspect_y * present_safe_area);"
+          ]
+        },
+        {
+          "index": 951,
+          "remove": 2,
+          "insert": [
+            "        rescale_unsigned(surface_height_in_paint_connection_, source_aspect_x, source_aspect_y);"
+          ]
+        },
+        {
+          "index": 961,
+          "remove": 2,
+          "insert": [
+            "                                       source_aspect_y, source_aspect_x * present_safe_area);"
+          ]
+        },
+        {
+          "index": 992,
+          "remove": 0,
+          "insert": [
+            "  if (crop) {",
+            "    if (host_rt_width != surface_width_in_paint_connection_) {",
+            "      visible_x = rescale_signed(visible_x, host_rt_width, surface_width_in_paint_connection_);",
+            "      visible_width =",
+            "          rescale_unsigned(visible_width, host_rt_width, surface_width_in_paint_connection_);",
+            "    }",
+            "    if (host_rt_height != surface_height_in_paint_connection_) {",
+            "      visible_y = rescale_signed(visible_y, host_rt_height, surface_height_in_paint_connection_);",
+            "      visible_height =",
+            "          rescale_unsigned(visible_height, host_rt_height, surface_height_in_paint_connection_);",
+            "    }",
+            "  }"
+          ]
+        },
+        {
+          "index": 1002,
+          "remove": 2,
+          "insert": [
+            "  if (!crop && flow.output_x >= 0 && flow.output_y >= 0 && flow.output_x <= 1 &&",
+            "      flow.output_y <= 1 && output_width < host_rt_width && output_height < host_rt_height) {"
+          ]
+        },
+        {
+          "index": 1213,
+          "remove": 1,
+          "insert": [
+            "  // Calculate the letterbox geometry. With cropping, the guest image covers",
+            "  // the visible box and everything outside the box is cleared."
+          ]
+        },
+        {
+          "index": 1215,
+          "remove": 0,
+          "insert": [
+            "    const int32_t clip_x = crop ? std::max(visible_x, flow.output_x) : flow.output_x;",
+            "    const int32_t clip_y = crop ? std::max(visible_y, flow.output_y) : flow.output_y;",
+            "    const int32_t clip_right =",
+            "        crop ? std::min(visible_x + int32_t(visible_width), output_right) : output_right;",
+            "    const int32_t clip_bottom =",
+            "        crop ? std::min(visible_y + int32_t(visible_height), output_bottom) : output_bottom;"
+          ]
+        },
+        {
+          "index": 1216,
+          "remove": 1,
+          "insert": [
+            "    uint32_t letterbox_mid_top =",
+            "        std::min(uint32_t(std::max(clip_y, int32_t(0))), host_rt_height);"
+          ]
+        },
+        {
+          "index": 1227,
+          "remove": 1,
+          "insert": [
+            "    uint32_t letterbox_mid_bottom =",
+            "        std::max(std::min(uint32_t(std::max(clip_bottom, int32_t(0))), host_rt_height),",
+            "                 letterbox_mid_top);"
+          ]
+        },
+        {
+          "index": 1229,
+          "remove": 0,
+          "insert": [
+            "    const uint32_t letterbox_left = std::min(uint32_t(std::max(clip_x, int32_t(0))), host_rt_width);",
+            "    const uint32_t letterbox_right =",
+            "        std::max(std::min(uint32_t(std::max(clip_right, int32_t(0))), host_rt_width),",
+            "                 letterbox_left);"
+          ]
+        },
+        {
+          "index": 1230,
+          "remove": 1,
+          "insert": [
+            "    if (letterbox_left) {"
+          ]
+        },
+        {
+          "index": 1236,
+          "remove": 1,
+          "insert": [
+            "      letterbox_clear_rectangle_left.width = letterbox_left;"
+          ]
+        },
+        {
+          "index": 1240,
+          "remove": 1,
+          "insert": [
+            "    if (letterbox_right < host_rt_width) {"
+          ]
+        },
+        {
+          "index": 1244,
+          "remove": 1,
+          "insert": [
+            "      letterbox_clear_rectangle_right.x = letterbox_right;"
+          ]
+        },
+        {
+          "index": 1246,
+          "remove": 1,
+          "insert": [
+            "      letterbox_clear_rectangle_right.width = host_rt_width - letterbox_right;"
+          ]
+        }
+      ]
     }
   ]
 }

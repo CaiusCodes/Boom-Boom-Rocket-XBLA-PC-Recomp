@@ -20,6 +20,14 @@ Browse Package is greyed out after a successful import. Optional Extras:
   the game folder. Existing shortcuts are not overwritten.
 Both Extras are off by default and are applied when you click Play.
 
+ASPECT RATIO
+------------
+Close the game, then edit resources/boom_boom_rocket.toml:
+  bbr_aspect_ratio = "4:3"      (16:9 default; 21:9 and 32:9 are experimental)
+  bbr_aspect_method = "native"  (4:3 only; default "crop" shows the centre of
+                                 the 16:9 picture, which keeps all menus)
+The width follows the chosen shape at the resolution picked in Settings.
+
 EVERY SUBSEQUENT LAUNCH
 ----------------------
 Open Boom Boom Rocket.exe to play immediately. The original package can be moved

@@ -105,7 +105,7 @@ imported patches need upgrading. Existing label IDs must remain stable.
 | `setup/README.txt` | Current end-user README copied into portable builds |
 | `tools/` | SDK fetch/build, extraction, regeneration, patching, packaging and tests |
 | `patches/generated.json` | Hash-guarded changes to four of 16 generated files |
-| `patches/sdk.json` | Hash-guarded changes to 22 files of pinned upstream SDK |
+| `patches/sdk.json` | Hash-guarded changes to 23 files of pinned upstream SDK |
 | `generated/rexglue.cmake` | Required tracked build glue; despite its header, contains the project's regeneration target |
 | `generated/default/` | Ignored, reproducible translated game source; never commit |
 | `packaging/` | Runtime defaults, licence bundle, dependency-source instructions and prepared release notes |
@@ -339,6 +339,9 @@ Diagnostics:
   `bbr_rocket_labels` and `bbr_player_two_rocket_labels` (-1 automatic, 0 none,
   1 arrows, 2 ABXY), `bbr_player_one_name`, `bbr_player_two_name`, `fullscreen`,
   `vsync`. VSync defaults on. Names are assigned once, not each launch.
+- Aspect ratio (config only, restart required): `bbr_aspect_ratio` = `16:9`
+  (default), `4:3`, `21:9`, `32:9`; `bbr_aspect_method` = `crop` (default) or
+  `native` for 4:3. See "Aspect ratio" in section 7.
 - `boom_boom_rocket_multiplayer_probe` is an EXCLUDE_FROM_ALL diagnostic target
   using `BBR_MULTIPLAYER_TEST` and synthetic second-pad keys IJKL/U/O/N/M/F6.
   Never package it. `BBR_LEGACY_IMPORT` is off in public builds.
@@ -383,9 +386,30 @@ Diagnostics:
 - DPI-scaled WinForms layout and procedural artwork replaced fixed/cluttered
   setup controls. Optional DLC lives in first setup and main-menu Download Content;
   no extra Manage Game Files row is exposed in Help & Options.
-- Only 22 relevant SDK files are patched, not a copied shared SDK. Shared shooter,
+- Only 23 relevant SDK files are patched, not a copied shared SDK. Shared shooter,
   network/LIVE/netplay, unrelated occlusion/timing hacks were intentionally omitted.
   libmspack uses its real source directory rather than Windows symlink placeholders.
+
+### Aspect ratio
+
+`src/aspect_ratio.h` turns the preference plus the selected resolution height
+into guest video mode, window size and presenter settings at startup
+(`OnPreSetup`); `SetPcResolution` reuses it. The 16:9 default is unchanged.
+
+- **4:3 crop** (default 4:3 method): the game still renders 16:9; the presenter
+  shows the centred 4:3 part, pillarboxed on a wide monitor. The game's menus
+  sit in a centred 640x480 area, so menus stay whole; some side scenery is
+  lost. Menu mouse mapping and the title label use the visible 4:3 box.
+- **4:3 native**: reports a standard 4:3 video mode (`is_widescreen` 0 via the
+  `xboxkrnl_video.cpp` patch). Whether this game draws a real 4:3 layout is untested.
+- **21:9 / 32:9** (experimental): reports a wide video mode with
+  `present_source_aspect = auto`, so a game that ignores it is shown 16:9 with
+  bars, never stretched. The existing 1080p/1440p/4K options already report
+  larger video modes to the guest, which suggests a fixed 1280x720 frame;
+  real ultrawide most likely needs guest patches to the camera projection and
+  HUD anchoring, located in the private XEX.
+- The native log line `Presenter: guest frontbuffer WxH, guest display WxH`
+  shows whether the game followed the reported mode.
 
 ## 8. Prioritized next work
 

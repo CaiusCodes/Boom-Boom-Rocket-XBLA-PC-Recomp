@@ -23,6 +23,7 @@
 #include <rex/system/kernel_state.h>
 #include <rex/system/xam/content_manager.h>
 #include <rex/logging.h>
+#include "aspect_ratio.h"
 #include "title_screen_version.h"
 #include "keyboard_driver.h"
 #include "runtime_shortcuts.h"
@@ -87,6 +88,54 @@ class BoomBoomRocketApp : public rex::ReXApp {
     rex::cvar::SaveConfig(app->config_path());
   }
 
+  // Turns the saved bbr_aspect_ratio/bbr_aspect_method preference and the
+  // selected resolution height into guest video mode, window size and
+  // presenter settings. Returns whether a saved value changed.
+  static bool ApplyAspectPlan(uint32_t height, bbr::AspectPlan* plan_out = nullptr,
+                              bool set_16x9_video_mode = true) {
+    const auto aspect =
+        bbr::ParseAspectRatio(rex::cvar::GetFlagByName("bbr_aspect_ratio"));
+    const auto method =
+        bbr::ParseAspectMethod(rex::cvar::GetFlagByName("bbr_aspect_method"));
+    const bbr::AspectPlan plan = bbr::PlanAspect(aspect, method, height);
+    bool changed = false;
+    if (aspect != bbr::AspectRatio::k16x9 || set_16x9_video_mode) {
+      changed |= rex::cvar::SetFlagByName("video_mode_width", std::to_string(plan.guest_width));
+      changed |= rex::cvar::SetFlagByName("video_mode_height", std::to_string(plan.guest_height));
+    }
+    if (aspect == bbr::AspectRatio::k16x9) {
+      // Original behaviour: the window follows the guest video mode.
+      for (const char* name : {"window_width", "window_height"}) {
+        if (rex::cvar::HasNonDefaultValue(name)) {
+          rex::cvar::ResetToDefault(name);
+          changed = true;
+        }
+      }
+    } else {
+      changed |= rex::cvar::SetFlagByName("window_width", std::to_string(plan.window_width));
+      changed |= rex::cvar::SetFlagByName("window_height", std::to_string(plan.window_height));
+    }
+    bbr::visible_aspect.store(plan.visible_aspect, std::memory_order_relaxed);
+    if (plan_out) *plan_out = plan;
+    return changed;
+  }
+
+  // Presenter settings are read at startup only (they must not change while
+  // the presenter thread reads them).
+  static void ApplyAspectPresenter(const bbr::AspectPlan& plan) {
+    rex::cvar::SetFlagByName("present_source_aspect", plan.source_aspect);
+    if (*plan.crop_aspect) {
+      rex::cvar::SetFlagByName("present_crop_aspect", plan.crop_aspect);
+    } else if (rex::cvar::HasNonDefaultValue("present_crop_aspect")) {
+      rex::cvar::ResetToDefault("present_crop_aspect");
+    }
+    REXLOG_CAT_INFO(rex::log::core(),
+                    "BBR: aspect {} ({}), guest video mode {}x{}, window {}x{}, crop '{}'",
+                    rex::cvar::GetFlagByName("bbr_aspect_ratio"),
+                    rex::cvar::GetFlagByName("bbr_aspect_method"), plan.guest_width,
+                    plan.guest_height, plan.window_width, plan.window_height, plan.crop_aspect);
+  }
+
   static void SetPcResolution(
       int32_t width,
       int32_t height,
@@ -96,15 +145,10 @@ class BoomBoomRocketApp : public rex::ReXApp {
       return;
     }
 
-    bool changed = false;
-
-    changed |= rex::cvar::SetFlagByName(
-        "video_mode_width",
-        std::to_string(width));
-
-    changed |= rex::cvar::SetFlagByName(
-        "video_mode_height",
-        std::to_string(height));
+    // The menu offers 16:9 sizes; the width follows the aspect preference.
+    (void)width;
+    bbr::AspectPlan plan;
+    bool changed = ApplyAspectPlan(uint32_t(std::max(height, 0)), &plan);
 
     bool scale_changed = rex::cvar::SetFlagByName(
         "resolution_scale",
@@ -123,32 +167,35 @@ class BoomBoomRocketApp : public rex::ReXApp {
 
     // Apply the output/window resolution immediately.
     app->app_context().CallInUIThreadDeferred(
-        [app, width, height]() {
+        [app, window_width = plan.window_width, window_height = plan.window_height]() {
           if (app->window()) {
             auto* sdl_window =
                 static_cast<rex::ui::WindowSDL*>(app->window());
 
-            sdl_window->SetLogicalSize(width, height);
+            sdl_window->SetLogicalSize(window_width, window_height);
           }
         });
   }
 
   static int32_t GetPcResolutionIndex() {
-    std::string width =
-        rex::cvar::GetFlagByName("video_mode_width");
-    std::string height =
-        rex::cvar::GetFlagByName("video_mode_height");
+    // Match by height: the width depends on the aspect ratio preference.
+    // Ultrawide 4K-class modes report a reduced guest height (4095 limit), so
+    // use the window height when one is set.
+    std::string height = rex::cvar::GetFlagByName("window_height");
+    if (height.empty() || height == "0") {
+      height = rex::cvar::GetFlagByName("video_mode_height");
+    }
 
-    if (width == "1280" && height == "720") {
+    if (height == "720") {
       return 0;
     }
-    if (width == "1920" && height == "1080") {
+    if (height == "1080") {
       return 1;
     }
-    if (width == "2560" && height == "1440") {
+    if (height == "1440") {
       return 2;
     }
-    if (width == "3840" && height == "2160") {
+    if (height == "2160") {
       return 3;
     }
 
@@ -486,6 +533,18 @@ class BoomBoomRocketApp : public rex::ReXApp {
 
   void OnPreSetup(rex::RuntimeConfig& config) override {
     config.gpu_plugin = "xenos";
+    {
+      // Resolution height comes from the saved window size when an aspect
+      // preference set one, else from the guest video mode.
+      int32_t height = std::atoi(rex::cvar::GetFlagByName("window_height").c_str());
+      if (height <= 0) height = std::atoi(rex::cvar::GetFlagByName("video_mode_height").c_str());
+      bbr::AspectPlan plan;
+      // At 16:9, leave an unset video mode alone so the SDK's own defaults
+      // (including a `resolution` preset) behave exactly as before.
+      ApplyAspectPlan(uint32_t(height > 0 ? height : 720), &plan,
+                      rex::cvar::HasNonDefaultValue("video_mode_height"));
+      ApplyAspectPresenter(plan);
+    }
     // The title-local driver supplies the requested mappings. Do not also run
     // the runtime's generic shooter bindings/cursor-capture driver.
     rex::cvar::SetFlagByName("mnk_mode", "false");
