@@ -44,7 +44,11 @@ double BBR_AdjustJudgementTime(double seconds) {
   return bbr::timing_calibration.Adjust(seconds);
 }
 void BBR_ClearCustomMenuState(const char* name);
+bool BBR_IsSettingsScreen();
+// Settings > Reset Display Settings: the low-end defaults, including every
+// Graphics menu option (windowed 1280x720, 1x render scale, no extra effects).
 void BBR_ResetDisplaySettings() {
+  BoomBoomRocketApp::SetGraphicsDefaults();
   BoomBoomRocketApp::SetPcFullscreen(false);
   BoomBoomRocketApp::SetPcResolution(1280,720,1);
   BoomBoomRocketApp::SetPcVSync(true);
@@ -61,6 +65,11 @@ REXCVAR_DEFINE_STRING(bbr_aspect_method, "crop", "BBR/Display",
     .allowed({"crop", "native"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
+REXCVAR_DEFINE_INT32(bbr_render_scale, bbr::kRenderScaleDefault, "BBR/Display",
+                     "Render scale: 0 follows the Resolution setting (720p 1x, 1080p/1440p 2x, "
+                     "4K 3x); 1, 2 or 3 renders at that multiple of 1280x720")
+    .range(0, bbr::kRenderScaleMax);
+
 REXCVAR_DEFINE_BOOL(bbr_runtime_shortcuts, false, "BBR/Diagnostics",
                    "Enable ReXGlue overlay/console shortcuts for troubleshooting")
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
@@ -70,6 +79,9 @@ uint32_t BBR_BeginUiScript(const char* name, uint8_t* base) {
   reader.active = false;
   bbr::native_help_reader.End();
   BBR_ClearCustomMenuState(name);
+  // Mirror the guest's Settings-screen flag for the Graphics menu button. Set
+  // here, on the guest thread that changes it, and read on the UI thread.
+  bbr::settings_screen_active.store(BBR_IsSettingsScreen(), std::memory_order_relaxed);
   if (!name) return 0;
   if (std::string_view(name) == "Main\\FirstTimePlay.lua") {
     bbr::native_help_reader.BeginFirstTimePlay(name, {base+0x822FE935u,2818});

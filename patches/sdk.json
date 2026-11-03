@@ -655,21 +655,49 @@
     {
       "file": "src/graphics/graphics_system.cpp",
       "rawSha256": "26F2CC48303E1638C9E5A0C7C90D9C02902E6F678EF745339A9F6606BAE621AF",
-      "patchedSha256": "6ACB5874C340915C6115AED03330A8D99C316265FFC3F67D352424234D381F3F",
+      "patchedSha256": "40987CFDC8024F4EB16E411B8D6F85853A2F9BB2177EAEC3C09604015E1785FE",
       "edits": [
+        {
+          "index": 38,
+          "remove": 2,
+          "insert": [
+            "    .allowed({\"none\", \"fxaa\", \"fxaa_extreme\"});"
+          ]
+        },
         {
           "index": 44,
           "remove": 1,
           "insert": []
         },
         {
-          "index": 82,
+          "index": 81,
           "remove": 0,
           "insert": [
+            "",
             "uint64_t GraphicsSystem::guest_frame_count() const {",
             "  return command_processor_ ? command_processor_->guest_frame_count() : 0;",
-            "}",
-            ""
+            "}"
+          ]
+        },
+        {
+          "index": 142,
+          "remove": 0,
+          "insert": [
+            "  // Apply later changes immediately. The command processor reads the effect",
+            "  // on every swap, so no context rebuild is needed.",
+            "  rex::cvar::RegisterChangeCallback(",
+            "      \"swap_post_effect\", [this](std::string_view, std::string_view value) {",
+            "        if (command_processor_) {",
+            "          command_processor_->SetDesiredSwapPostEffect(ParseSwapPostEffect(std::string(value)));",
+            "        }",
+            "      });"
+          ]
+        },
+        {
+          "index": 189,
+          "remove": 0,
+          "insert": [
+            "  rex::cvar::UnregisterChangeCallbacks(\"swap_post_effect\");"
           ]
         },
         {
@@ -823,8 +851,36 @@
     {
       "file": "src/ui/presenter.cpp",
       "rawSha256": "59FBDFBBE8EEA7D589976BF1FD019D786CC7F1BBED154C6A6A16E18ADBDAD8D4",
-      "patchedSha256": "3EFE744B3F9D8B4C30F12C6211483D52BA3DAE3A26EDDAD24C101B180FCC5852",
+      "patchedSha256": "C6151BBEC02B07318F0A1331C5E0BCBB8F723DB4983A25D6940735BEC096580E",
       "edits": [
+        {
+          "index": 45,
+          "remove": 2,
+          "insert": [
+            "    .allowed({\"bilinear\", \"cas\", \"fsr\", \"fsr2\", \"fsr3\"});"
+          ]
+        },
+        {
+          "index": 52,
+          "remove": 2,
+          "insert": [
+            "           rex::ui::Presenter::GuestOutputPaintConfig::kCasAdditionalSharpnessMax);"
+          ]
+        },
+        {
+          "index": 65,
+          "remove": 2,
+          "insert": [
+            "           rex::ui::Presenter::GuestOutputPaintConfig::kFsrSharpnessReductionMax);"
+          ]
+        },
+        {
+          "index": 80,
+          "remove": 2,
+          "insert": [
+            "                    \"Enable output dithering in the final present pass\");"
+          ]
+        },
         {
           "index": 87,
           "remove": 0,
@@ -872,6 +928,16 @@
             "  y = uint32_t(parsed[1]);",
             "  return true;",
             "}"
+          ]
+        },
+        {
+          "index": 651,
+          "remove": 0,
+          "insert": [
+            "void Presenter::ReloadGuestOutputPaintConfigFromUIThread() {",
+            "  SetGuestOutputPaintConfigFromUIThread(BuildGuestOutputPaintConfigFromCVar());",
+            "}",
+            ""
           ]
         },
         {
@@ -1089,6 +1155,38 @@
           "remove": 1,
           "insert": [
             "      letterbox_clear_rectangle_right.width = host_rt_width - letterbox_right;"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "include/rex/ui/presenter.h",
+      "rawSha256": "7F053B9EED03291CED11BE4296C6F91B68E84BC097B73E78E61AAA6090D70F20",
+      "patchedSha256": "D541B331F9C4F6A18B13C5C52F9536531BFFA32FAF8B270F2856B4DB6F3F255B",
+      "edits": [
+        {
+          "index": 35,
+          "remove": 0,
+          "insert": [
+            "",
+            "// The spatial CAS and FSR 1 guest output effects use shader bytecode that is",
+            "// already in this repository (ui/shaders/bytecode), so they need no FidelityFX",
+            "// SDK download. Enable them in every build so the effect can be chosen while",
+            "// the game runs. This lives in the public header so every module sees the same",
+            "// GuestOutputPaintConfig layout. The temporal FSR 2/3 runtime stays behind",
+            "// REX_HAS_FIDELITYFX_RUNTIME.",
+            "#ifndef REX_HAS_FIDELITYFX_SDK",
+            "#define REX_HAS_FIDELITYFX_SDK 1",
+            "#endif"
+          ]
+        },
+        {
+          "index": 369,
+          "remove": 0,
+          "insert": [
+            "  // Rebuilds the paint configuration from the present_* settings, so a",
+            "  // changed effect, sharpness or dither setting applies without a restart.",
+            "  void ReloadGuestOutputPaintConfigFromUIThread();"
           ]
         }
       ]

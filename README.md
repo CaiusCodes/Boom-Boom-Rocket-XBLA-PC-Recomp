@@ -80,7 +80,9 @@ Do not redistribute imported `resources/assets` or original game packages.
 - Keyboard/mouse and Xbox-compatible controller support
 - Native menu mouse selection; paced mouse-wheel navigation on song lists
 - Windowed/fullscreen mode, resolution, VSync and optional FPS display
-- Optional 4:3 picture and experimental 21:9/32:9 modes (config file; see setup/README.txt)
+- F2 Graphics menu: 1x/2x/3x render scale, FSR 1/CAS upscaling, FXAA and
+  anisotropic filtering, applied without a restart (low-end defaults out of the box)
+- Optional 4:3 picture and experimental 21:9/32:9 modes (Graphics menu or config file; restart needed)
 - Separate Gamepad Controls, Keyboard Controls and manual Timing Calibration pages
 - Portable saves and optional DLC imported from your own files
 - Automatic controller/keyboard rocket labels, unless you save a manual choice

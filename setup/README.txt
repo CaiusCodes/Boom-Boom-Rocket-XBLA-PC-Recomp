@@ -20,9 +20,27 @@ Browse Package is greyed out after a successful import. Optional Extras:
   the game folder. Existing shortcuts are not overwritten.
 Both Extras are off by default and are applied when you click Play.
 
+GRAPHICS
+--------
+The game starts with settings for low-end PCs: a 1280x720 window, 1x render
+scale and no extra effects. Press F2 at any time (or R3, or the Graphics
+settings button, on the Settings screen) to open the Graphics menu:
+  Render scale   1x, 2x or 3x the original 1280x720, or Auto (follow
+                 Resolution). Higher is much sharper and much heavier.
+  Upscaling      Bilinear, AMD FidelityFX CAS (sharpen) or FSR 1 (upscale and
+                 sharpen), with a Sharpness slider.
+  Anti-aliasing  Off, FXAA or FXAA (high quality).
+  Texture filtering  Game default or anisotropic 2x to 16x.
+  Dithering      Reduces colour banding.
+  Aspect ratio   See below. This is the only option that needs a restart.
+Everything else applies immediately. Esc, F2 or B closes the menu.
+Reset Display Settings in Settings restores all of these defaults.
+Display Mode and Resolution stay in the game's own Settings screen.
+
 ASPECT RATIO
 ------------
-Close the game, then edit resources/boom_boom_rocket.toml:
+Choose it in the Graphics menu and restart, or close the game and edit
+resources/boom_boom_rocket.toml:
   bbr_aspect_ratio = "4:3"      (16:9 default; 21:9 and 32:9 are experimental)
   bbr_aspect_method = "native"  (4:3 only; default "crop" shows the centre of
                                  the 16:9 picture, which keeps all menus)

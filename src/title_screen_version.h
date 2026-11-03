@@ -1,6 +1,7 @@
 #pragma once
 
 #include "aspect_ratio.h"
+#include "graphics_menu.h"
 #include "title_screen_state.h"
 #include <algorithm>
 #include <chrono>
@@ -39,6 +40,9 @@ class BbrTitleVersion final : public rex::ui::ImGuiDialog {
         break;
       }
     }
+    // The Graphics menu's Settings-screen button draws without a window, so it
+    // reports its own hover state.
+    capture |= bbr::graphics_menu_wants_input.load(std::memory_order_relaxed);
     bbr::overlay_captures_input.store(capture, std::memory_order_relaxed);
     if (!bbr::title_screen_active.load(std::memory_order_relaxed)) return;
     if (io.DisplaySize.x <= 0 || io.DisplaySize.y <= 0) return;

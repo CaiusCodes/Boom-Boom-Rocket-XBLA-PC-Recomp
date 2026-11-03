@@ -105,7 +105,7 @@ imported patches need upgrading. Existing label IDs must remain stable.
 | `setup/README.txt` | Current end-user README copied into portable builds |
 | `tools/` | SDK fetch/build, extraction, regeneration, patching, packaging and tests |
 | `patches/generated.json` | Hash-guarded changes to four of 16 generated files |
-| `patches/sdk.json` | Hash-guarded changes to 23 files of pinned upstream SDK |
+| `patches/sdk.json` | Hash-guarded changes to 24 files of pinned upstream SDK |
 | `generated/rexglue.cmake` | Required tracked build glue; despite its header, contains the project's regeneration target |
 | `generated/default/` | Ignored, reproducible translated game source; never commit |
 | `packaging/` | Runtime defaults, licence bundle, dependency-source instructions and prepared release notes |
@@ -339,6 +339,8 @@ Diagnostics:
   `bbr_rocket_labels` and `bbr_player_two_rocket_labels` (-1 automatic, 0 none,
   1 arrows, 2 ABXY), `bbr_player_one_name`, `bbr_player_two_name`, `fullscreen`,
   `vsync`. VSync defaults on. Names are assigned once, not each launch.
+  Graphics options (F2 menu) are listed in section 7; new installs start at
+  `bbr_render_scale = 1` and `anisotropic_override = -1` from `defaults.toml`.
 - Aspect ratio (config only, restart required): `bbr_aspect_ratio` = `16:9`
   (default), `4:3`, `21:9`, `32:9`; `bbr_aspect_method` = `crop` (default) or
   `native` for 4:3. See "Aspect ratio" in section 7.
@@ -410,6 +412,34 @@ into guest video mode, window size and presenter settings at startup
   HUD anchoring, located in the private XEX.
 - The native log line `Presenter: guest frontbuffer WxH, guest display WxH`
   shows whether the game followed the reported mode.
+
+**Graphics menu (F2).** `src/graphics_menu.h` is a native ImGui modal, not
+extra guest Settings rows: adding rows means new `generated.json` edits, which
+need the private raw generated source to hash. It opens with F2 anywhere, and
+with R3 or a corner button on the Settings screen (`settings_screen_active`
+mirrors `BBR_IsSettingsScreen()` from `BBR_BeginUiScript`). While open, the SDK's
+modal-popup input gate blocks all guest input; it closes only after the closing
+key/button is released so that press never reaches the game. Options and how
+they apply (tables and defaults in `src/graphics_options.h`):
+
+| Option | Setting | Applies |
+|---|---|---|
+| Render scale Auto/1x/2x/3x | `bbr_render_scale` (default 1) → `resolution_scale` | Live: `ReinitializeContext` on a worker thread |
+| Upscaling bilinear/CAS/FSR 1, sharpness | `present_effect`, `present_cas_additional_sharpness`, `present_fsr_sharpness_reduction` | Live: `Presenter::ReloadGuestOutputPaintConfigFromUIThread` |
+| Anti-aliasing off/FXAA/FXAA high | `swap_post_effect` | Live: change callback in `GraphicsSystem` |
+| Texture filtering | `anisotropic_override` (-1 game default) | Live: samplers are chosen per draw |
+| Dithering | `present_dither` | Live (presenter) |
+| Aspect ratio / 4:3 method | `bbr_aspect_ratio`, `bbr_aspect_method` | Restart |
+
+The Resolution row's own scale (720p 1x, 1080p/1440p 2x, 4K 3x) is now used
+only when Render scale is Auto. Configs that saved a non-default
+`resolution_scale` before this option are migrated to Auto, so their picture
+does not change. Reset Display Settings also restores the graphics defaults.
+CAS and FSR 1 use the SDK's prebuilt shader bytecode; the SDK patch defines
+`REX_HAS_FIDELITYFX_SDK` in `include/rex/ui/presenter.h` so every module sees
+the same paint-config layout. No FidelityFX download or GPU ABI change is
+involved. Temporal FSR 2/3 is not offered. Host VSync (present interval) is
+still not synchronised; see `docs/performance-investigation.md`.
 
 ## 8. Prioritized next work
 

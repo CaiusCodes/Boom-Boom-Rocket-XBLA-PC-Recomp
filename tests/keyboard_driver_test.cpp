@@ -1,6 +1,7 @@
 #include "src/keyboard_driver.h"
 #include "src/runtime_shortcuts.h"
 #include "src/rocket_labels.h"
+#include "src/graphics_options.h"
 #include <rex/input/input_system.h>
 #include <iostream>
 #include <stdexcept>
@@ -43,8 +44,9 @@ int main() {
         "any-key title accepts ordinary, unmapped and function keys");
   Check(!bbr::IsTitleStartKey(1) && !bbr::IsTitleStartKey(2) &&
         !bbr::IsTitleStartKey(0x10) && !bbr::IsTitleStartKey(0x11) &&
-        !bbr::IsTitleStartKey(0x5B) && !bbr::IsTitleStartKey(256),
-        "any-key policy excludes mouse, modifiers and invalid key codes");
+        !bbr::IsTitleStartKey(0x5B) && !bbr::IsTitleStartKey(256) &&
+        !bbr::IsTitleStartKey(0x71),
+        "any-key policy excludes mouse, modifiers, F2 and invalid key codes");
   for(uint32_t count : {2u,3u,4u,11u}) {
     uint32_t choice=0;
     for(uint32_t step=0;step<count;++step) {
@@ -140,6 +142,36 @@ int main() {
           bbr::ParseAspectRatio("21:9")==bbr::AspectRatio::k21x9 &&
           bbr::ParseAspectMethod("native")==bbr::AspectMethod::kNative &&
           bbr::ParseAspectMethod("")==bbr::AspectMethod::kCrop,"aspect settings parse with safe fallbacks");
+  }
+  {
+    Check(bbr::EffectiveRenderScale(1,2)==1 && bbr::EffectiveRenderScale(3,1)==3,
+          "fixed render scale ignores the Resolution row");
+    Check(bbr::EffectiveRenderScale(0,2)==2 && bbr::EffectiveRenderScale(0,9)==3 &&
+          bbr::EffectiveRenderScale(0,0)==1,"auto render scale follows the row, clamped to 1-3");
+    Check(bbr::EffectiveRenderScale(7,2)==1 && bbr::EffectiveRenderScale(-4,2)==1,
+          "invalid render scale falls back to 1x");
+    Check(bbr::AutoRenderScaleForHeight(720)==1 && bbr::AutoRenderScaleForHeight(1080)==2 &&
+          bbr::AutoRenderScaleForHeight(1440)==2 && bbr::AutoRenderScaleForHeight(2160)==3,
+          "auto render scale matches the original Resolution rows");
+    Check(bbr::ChoiceIndex(bbr::kUpscaleChoices,"fsr")==2 &&
+          bbr::ChoiceIndex(bbr::kUpscaleChoices,"fsr3")==0 &&
+          bbr::ChoiceIndex(bbr::kAntiAliasingChoices,"fxaa_extreme")==2,
+          "string choices map saved values, unknown values show the first entry");
+    Check(bbr::IntChoiceIndex(bbr::kTextureFilterChoices,"5",-1)==4 &&
+          bbr::IntChoiceIndex(bbr::kTextureFilterChoices,"-1",-1)==0 &&
+          bbr::IntChoiceIndex(bbr::kTextureFilterChoices,"1",-1)==0 &&
+          bbr::IntChoiceIndex(bbr::kRenderScaleChoices,"2",1)==2,
+          "integer choices map saved values, unlisted values show the fallback");
+    Check(bbr::FsrReductionToPercent(0)==100.f && bbr::FsrReductionToPercent(2)==0.f &&
+          bbr::PercentToFsrReduction(90.f)>0.199 && bbr::PercentToFsrReduction(90.f)<0.201 &&
+          bbr::CasSharpnessToPercent(0.5)==50.f && bbr::PercentToCasSharpness(250.f)==1.0,
+          "sharpness percentages map to CAS and FSR ranges");
+    bool render_default=false, effect_default=false;
+    for(const auto& setting:bbr::kGraphicsDefaults) {
+      render_default |= std::string(setting.name)=="bbr_render_scale" && std::string(setting.value)=="1";
+      effect_default |= std::string(setting.name)=="present_effect" && std::string(setting.value)=="bilinear";
+    }
+    Check(render_default && effect_default,"low-end defaults use 1x and bilinear");
   }
   bbr::PublishMenuMouse({10,20,true},true);
   bbr::PublishMenuMouse({11,21,true},false);
