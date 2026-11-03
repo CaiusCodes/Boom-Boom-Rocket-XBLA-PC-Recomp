@@ -6,6 +6,11 @@ SHA256 and checked against the complete expected result. SDK/tool revision and
 original XEX fingerprint are fixed. `Apply-SourcePatches.ps1` validates the whole
 set before writing and is idempotent; unexpected source is rejected.
 
+An entry whose `patchedSha256` is `"PENDING"` was edited without the private raw
+source. Its raw hash is still checked. `tools/Regenerate.ps1 -RecordPendingHashes`
+computes the result hash once and writes it into the manifest in place of the
+placeholder; commit that change. Without the switch, a pending entry stops the run.
+
 The four original manual-edit locations are:
 
 - `boom_boom_rocket_init.h`: title-local offline two-player import redirects.
@@ -13,7 +18,7 @@ The four original manual-edit locations are:
   session-start hooks for timing calibration.
 - `boom_boom_rocket_recomp.1.cpp`: main/pause descriptor filtering; physical-pad
   hints and title prompt; mouse row/popup bounds; settings click-cycle callback.
-- `boom_boom_rocket_recomp.2.cpp`: native PC-setting rows and selection bridge;
+- `boom_boom_rocket_recomp.2.cpp`: native PC-setting rows (display, graphics, reset) and selection bridge;
   calibration and rocket-label persistence; mouse frame handling; title/gameplay/
   song-screen detection; authored help/Lua reader hooks; offline Download Content
   action routing. Existing functional changes are preserved.
@@ -30,7 +35,7 @@ Windows-safe libmspack source selection, reporting 4:3 (or narrower) guest
 video modes as non-widescreen, and presenter aspect control
 (`present_source_aspect` display/frontbuffer/auto and `present_crop_aspect`, with
 a log line showing the guest frontbuffer size against the reported video mode;
-no GPU ABI change), and live graphics options for the F2 menu: spatial CAS/FSR 1
+no GPU ABI change), and live graphics options for the Settings rows: spatial CAS/FSR 1
 enabled from the prebuilt shader bytecode (`REX_HAS_FIDELITYFX_SDK` defined in
 `include/rex/ui/presenter.h`), `Presenter::ReloadGuestOutputPaintConfigFromUIThread`,
 and a `swap_post_effect` change callback so FXAA switches without a restart.

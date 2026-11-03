@@ -10,7 +10,6 @@
 #include <fstream>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include <windows.h>
@@ -28,7 +27,6 @@
 #include <rex/system/interfaces/graphics.h>
 #include <rex/ui/presenter.h>
 #include "aspect_ratio.h"
-#include "graphics_menu.h"
 #include "graphics_options.h"
 #include "title_screen_version.h"
 #include "keyboard_driver.h"
@@ -157,13 +155,13 @@ class BoomBoomRocketApp : public rex::ReXApp {
     return height > 0 ? height : 720;
   }
 
-  // Serialises GPU context rebuilds from the game's Resolution row (guest
-  // thread) and the Graphics menu (worker thread).
+  // Serialises GPU context rebuilds from the Resolution and Render Scale rows.
   inline static std::mutex render_scale_mutex_;
 
   // Sets resolution_scale and rebuilds the scale-dependent GPU resources if it
-  // changed. Must not run on the UI thread: the rebuild waits for the GPU
-  // command thread. (SetFlagByName reports success, not change, so compare.)
+  // changed. Runs on the guest thread (Settings rows); never on the UI thread,
+  // because the rebuild waits for the GPU command thread. (SetFlagByName
+  // reports success, not change, so compare.)
   static bool ApplyRenderScaleLocked(int32_t automatic_scale) {
     BoomBoomRocketApp* app = current_instance_;
     const int32_t scale = bbr::EffectiveRenderScale(RenderScalePreference(), automatic_scale);
@@ -178,15 +176,6 @@ class BoomBoomRocketApp : public rex::ReXApp {
     return true;
   }
 
-  // Graphics menu: the render scale preference changed (UI thread).
-  static void ApplyRenderScaleFromMenu() {
-    std::thread([] {
-      std::lock_guard<std::mutex> lock(render_scale_mutex_);
-      ApplyRenderScaleLocked(bbr::AutoRenderScaleForHeight(CurrentOutputHeight()));
-      SavePcSettings();
-    }).detach();
-  }
-
   // Applies present_* changes to the presenter. UI thread only.
   static void ReloadPresenterFromUIThread() {
     BoomBoomRocketApp* app = current_instance_;
@@ -196,8 +185,8 @@ class BoomBoomRocketApp : public rex::ReXApp {
     }
   }
 
-  // Low-end defaults for every Graphics menu option. Any thread; the render
-  // scale is applied by the caller (SetPcResolution or the menu).
+  // Low-end defaults for every graphics option. Any thread; the render scale
+  // is applied by the caller (SetPcResolution).
   static void SetGraphicsDefaults() {
     for (const auto& setting : bbr::kGraphicsDefaults) {
       rex::cvar::SetFlagByName(setting.name, setting.value);
@@ -207,15 +196,29 @@ class BoomBoomRocketApp : public rex::ReXApp {
     }
   }
 
-  static std::string DescribeOutput() {
-    const int32_t height = CurrentOutputHeight();
-    int32_t width = bbr::ParseInt(rex::cvar::GetFlagByName("window_width"), 0);
-    if (width <= 0) width = bbr::ParseInt(rex::cvar::GetFlagByName("video_mode_width"), 1280);
-    const int32_t scale =
-        std::max(1, bbr::ParseInt(rex::cvar::GetFlagByName("resolution_scale"), 1));
-    return std::to_string(width) + "x" + std::to_string(height) +
-           (GetPcFullscreen() ? " fullscreen" : " window") + ", rendering at " +
-           std::to_string(1280 * scale) + "x" + std::to_string(720 * scale);
+  // Settings rows 4-7 (Render Scale, Upscaling, Anti-Aliasing, Texture
+  // Filter). Guest thread. Every choice applies without a restart.
+  static void SetPcGraphicsChoice(uint32_t pc_row, uint32_t choice) {
+    BoomBoomRocketApp* app = current_instance_;
+    const bbr::GraphicsRow* row = bbr::GraphicsRowFor(pc_row);
+    if (!app || !row || choice >= row->count) return;
+    if (!rex::cvar::SetFlagByName(row->setting, row->choices[choice].value)) return;
+    const std::string_view setting(row->setting);
+    if (setting == "bbr_render_scale") {
+      std::lock_guard<std::mutex> lock(render_scale_mutex_);
+      ApplyRenderScaleLocked(bbr::AutoRenderScaleForHeight(CurrentOutputHeight()));
+    } else if (setting == "present_effect") {
+      // The presenter's paint settings belong to the UI thread.
+      app->app_context().CallInUIThreadDeferred([] { ReloadPresenterFromUIThread(); });
+    }
+    // swap_post_effect applies through the SDK's change callback, and
+    // anisotropic_override is read for every draw.
+    SavePcSettings();
+  }
+
+  static uint32_t GetPcGraphicsChoice(uint32_t pc_row) {
+    const bbr::GraphicsRow* row = bbr::GraphicsRowFor(pc_row);
+    return row ? bbr::ChoiceIndex(*row, rex::cvar::GetFlagByName(row->setting)) : 0;
   }
 
   static void SetPcResolution(
@@ -233,7 +236,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
     bool changed = ApplyAspectPlan(uint32_t(std::max(height, 0)), &plan);
 
     // `scale` is the row's automatic scale (720p 1x, 1080p/1440p 2x, 4K 3x).
-    // It is used only when the Graphics menu's Render scale is Auto; the
+    // It is used only when the Render Scale row is Auto; the
     // default is a fixed 1x. A changed scale rebuilds the scale-dependent
     // graphics resources immediately.
     {
@@ -569,16 +572,6 @@ class BoomBoomRocketApp : public rex::ReXApp {
 
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     title_version_ = std::make_unique<BbrTitleVersion>(drawer, version_font_);
-    BbrGraphicsMenu::Hooks hooks;
-    hooks.save = [] { SavePcSettings(); };
-    hooks.apply_render_scale = [] { ApplyRenderScaleFromMenu(); };
-    hooks.reload_presenter = [] { ReloadPresenterFromUIThread(); };
-    hooks.reset_defaults = [] {
-      SetGraphicsDefaults();
-      ApplyRenderScaleFromMenu();  // Also saves.
-    };
-    hooks.describe_output = [] { return DescribeOutput(); };
-    graphics_menu_ = std::make_unique<BbrGraphicsMenu>(drawer, menu_font_, std::move(hooks));
   }
 
   void OnConfigureFonts(ImFontAtlas* atlas) override {
@@ -591,14 +584,6 @@ class BoomBoomRocketApp : public rex::ReXApp {
     ImFontConfig config{};
     config.OversampleH = 3; config.OversampleV = 2;
     version_font_ = atlas->AddFontFromFileTTF(font.string().c_str(), 36.f, &config, atlas->GetGlyphRangesDefault());
-    // Regular weight for the Graphics menu; it falls back to the bold face.
-    const auto menu_font = std::filesystem::path(windows_dir) / "Fonts" / "segoeui.ttf";
-    if (std::filesystem::is_regular_file(menu_font)) {
-      ImFontConfig menu_config{};
-      menu_font_ = atlas->AddFontFromFileTTF(menu_font.string().c_str(), 36.f, &menu_config,
-                                             atlas->GetGlyphRangesDefault());
-    }
-    if (!menu_font_) menu_font_ = version_font_;
   }
 
   void OnPostSetup() override {
@@ -660,12 +645,6 @@ class BoomBoomRocketApp : public rex::ReXApp {
   }
 
   void OnKeyDown(rex::ui::KeyEvent& event) override {
-    // F2 opens or closes the Graphics menu. The game does not use F2.
-    if (event.virtual_key() == rex::ui::VirtualKey::kF2 && !event.prev_state()) {
-      if (graphics_menu_) graphics_menu_->RequestToggle();
-      event.set_handled(true);
-      return;
-    }
     bbr::DispatchRuntimeShortcut(runtime_shortcuts_enabled_, event);
   }
 
@@ -1115,7 +1094,24 @@ class BoomBoomRocketApp : public rex::ReXApp {
         L"IDS_PC_PRESS_A = Press A\r\n"
         L"IDS_PC_PRESS_ANY_KEY = Press Any Key\r\n"
         L"IDS_PC_KEYS_BONUS = Bonus Run: Space during gameplay\r\n"
-        L"IDS_PC_MANAGE_FILES = Manage Game Files";
+        L"IDS_PC_MANAGE_FILES = Manage Game Files\r\n"
+        L"IDS_PC_RENDER_SCALE = Render Scale\r\n"
+        L"IDS_PC_SCALE_AUTO = Auto\r\n"
+        L"IDS_PC_SCALE_1X = 1x\r\n"
+        L"IDS_PC_SCALE_2X = 2x\r\n"
+        L"IDS_PC_SCALE_3X = 3x\r\n"
+        L"IDS_PC_UPSCALING = Upscaling\r\n"
+        L"IDS_PC_BILINEAR = Bilinear\r\n"
+        L"IDS_PC_FSR = FSR 1\r\n"
+        L"IDS_PC_CAS = CAS\r\n"
+        L"IDS_PC_ANTI_ALIASING = Anti-Aliasing\r\n"
+        L"IDS_PC_FXAA = FXAA\r\n"
+        L"IDS_PC_FXAA_HIGH = FXAA High\r\n"
+        L"IDS_PC_TEXTURE_FILTER = Texture Filter\r\n"
+        L"IDS_PC_FILTER_DEFAULT = Default\r\n"
+        L"IDS_PC_SCALE_4X = 4x\r\n"
+        L"IDS_PC_SCALE_8X = 8x\r\n"
+        L"IDS_PC_SCALE_16X = 16x";
 
     for (const wchar_t* language_file : language_files) {
       const auto ini_path =
@@ -1546,9 +1542,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
   bool install_base_mode_ = false;
   bool runtime_shortcuts_enabled_ = false;
   std::unique_ptr<BbrTitleVersion> title_version_;
-  std::unique_ptr<BbrGraphicsMenu> graphics_menu_;
   ImFont* version_font_ = nullptr;
-  ImFont* menu_font_ = nullptr;
   bool install_dlc_mode_ = false;
   bool dlc_install_only_mode_ = false;
 

@@ -228,6 +228,13 @@ names, and only then copies canonical files into `generated/default/`.
 `Apply-SourcePatches.ps1` validates every file before writing; it is idempotent.
 Do not weaken hashes to hide a changed SDK, wrong game revision or failed patch.
 
+A `generated.json` entry may carry `"patchedSha256": "PENDING"` when its edits
+were written without the private raw source (for example from a cloud
+session). Its `rawSha256` is still enforced. A normal run stops on it; run
+`./tools/Regenerate.ps1 -GameDirectory './private/input' -RecordPendingHashes`
+once, check the result builds, and commit the rewritten `patches/generated.json`.
+Only the placeholder is replaced. Never commit `PENDING` to `main`.
+
 ## 5. Private game input and copyright boundary
 
 Expected base Title ID: **`5841086A`**. Package filename is arbitrary and may
@@ -339,7 +346,7 @@ Diagnostics:
   `bbr_rocket_labels` and `bbr_player_two_rocket_labels` (-1 automatic, 0 none,
   1 arrows, 2 ABXY), `bbr_player_one_name`, `bbr_player_two_name`, `fullscreen`,
   `vsync`. VSync defaults on. Names are assigned once, not each launch.
-  Graphics options (F2 menu) are listed in section 7; new installs start at
+  Graphics options (Settings rows) are listed in section 7; new installs start at
   `bbr_render_scale = 1` and `anisotropic_override = -1` from `defaults.toml`.
 - Aspect ratio (config only, restart required): `bbr_aspect_ratio` = `16:9`
   (default), `4:3`, `21:9`, `32:9`; `bbr_aspect_method` = `crop` (default) or
@@ -413,26 +420,34 @@ into guest video mode, window size and presenter settings at startup
 - The native log line `Presenter: guest frontbuffer WxH, guest display WxH`
   shows whether the game followed the reported mode.
 
-**Graphics menu (F2).** `src/graphics_menu.h` is a native ImGui modal, not
-extra guest Settings rows: adding rows means new `generated.json` edits, which
-need the private raw generated source to hash. It opens with F2 anywhere, and
-with R3 or a corner button on the Settings screen (`settings_screen_active`
-mirrors `BBR_IsSettingsScreen()` from `BBR_BeginUiScript`). While open, the SDK's
-modal-popup input gate blocks all guest input; it closes only after the closing
-key/button is released so that press never reaches the game. Options and how
-they apply (tables and defaults in `src/graphics_options.h`):
+**Graphics rows in Settings.** The game's Settings screen has nine PC rows
+below the four native ones: Display Mode, Resolution, VSync, Show FPS, then
+Render Scale, Upscaling, Anti-Aliasing and Texture Filter, then Reset Display
+Settings. The generated Settings hook (`generated.json`, recomp.2) builds rows
+4-7 generically: it asks `main.cpp` for the title (`BBR_PcRowTitle`), the
+choices (`BBR_PcRowChoiceCount`/`BBR_PcRowChoiceText`), the current choice
+(`BBR_PcRowChoice`) and the row's y (`BBR_SettingsRowY`), and reports a change
+through `BBR_SetPcRowChoice`. The table of rows, their choices and their
+labels is `src/graphics_options.h`; labels are lines in
+`setup/PcStrings.txt`. So choices, labels and row spacing can change in `src/`
+without new generated-patch hashes. Every row applies live:
 
-| Option | Setting | Applies |
+| Row | Setting | Applies |
 |---|---|---|
-| Render scale Auto/1x/2x/3x | `bbr_render_scale` (default 1) → `resolution_scale` | Live: `ReinitializeContext` on a worker thread |
-| Upscaling bilinear/CAS/FSR 1, sharpness | `present_effect`, `present_cas_additional_sharpness`, `present_fsr_sharpness_reduction` | Live: `Presenter::ReloadGuestOutputPaintConfigFromUIThread` |
-| Anti-aliasing off/FXAA/FXAA high | `swap_post_effect` | Live: change callback in `GraphicsSystem` |
-| Texture filtering | `anisotropic_override` (-1 game default) | Live: samplers are chosen per draw |
-| Dithering | `present_dither` | Live (presenter) |
-| Aspect ratio / 4:3 method | `bbr_aspect_ratio`, `bbr_aspect_method` | Restart |
+| Render Scale 1x/2x/3x/Auto | `bbr_render_scale` (default 1) → `resolution_scale` | `ReinitializeContext` on the guest thread, like Resolution |
+| Upscaling Bilinear/FSR 1/CAS | `present_effect` | `Presenter::ReloadGuestOutputPaintConfigFromUIThread`, posted to the UI thread |
+| Anti-Aliasing Off/FXAA/FXAA High | `swap_post_effect` | Change callback in `GraphicsSystem` |
+| Texture Filter Default/2x-16x | `anisotropic_override` (-1 game default) | Samplers are chosen per draw |
+| Aspect ratio / 4:3 method | `bbr_aspect_ratio`, `bbr_aspect_method` | Config only, restart |
+
+`present_dither`, `present_cas_additional_sharpness` and
+`present_fsr_sharpness_reduction` stay config-only; Reset restores them too.
+Thirteen rows sit closer than the original nine (`SettingsRowY`: 88 + 26 per
+row in 640x480 menu space); check on screen that the last rows clear the
+footer and tune those two numbers if not.
 
 The Resolution row's own scale (720p 1x, 1080p/1440p 2x, 4K 3x) is now used
-only when Render scale is Auto. Configs that saved a non-default
+only when Render Scale is Auto. Configs that saved a non-default
 `resolution_scale` before this option are migrated to Auto, so their picture
 does not change. Reset Display Settings also restores the graphics defaults.
 CAS and FSR 1 use the SDK's prebuilt shader bytecode; the SDK patch defines

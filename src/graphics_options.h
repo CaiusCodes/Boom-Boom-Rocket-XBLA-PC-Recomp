@@ -1,7 +1,9 @@
 #pragma once
-// Graphics option tables for the in-game Graphics menu. Pure data and
-// functions, so the mapping from menu choices to runtime settings can be
-// tested without the runtime.
+// Graphics rows in the game's Settings screen (PC rows 4-7) and the low-end
+// defaults. Pure data and functions, so the mapping from a row choice to a
+// runtime setting can be tested without the runtime. The generated Settings
+// hook (patches/generated.json, recomp.2) asks for titles, choices and the
+// current choice through the BBR_PcRow* functions in main.cpp.
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -36,108 +38,111 @@ inline int32_t EffectiveRenderScale(int32_t preference, int32_t automatic_scale)
   return std::clamp(automatic_scale, 1, kRenderScaleMax);
 }
 
-inline int32_t ParseInt(std::string_view text, int32_t fallback) {
+inline bool TryParseInt(std::string_view text, int32_t& out) {
   const std::string copy(text);
   char* end = nullptr;
   const long value = std::strtol(copy.c_str(), &end, 10);
-  return end != copy.c_str() && *end == '\0' ? int32_t(value) : fallback;
+  if (copy.empty() || end == copy.c_str() || *end != '\0') return false;
+  out = int32_t(value);
+  return true;
 }
 
-inline double ParseDouble(std::string_view text, double fallback) {
-  const std::string copy(text);
-  char* end = nullptr;
-  const double value = std::strtod(copy.c_str(), &end);
-  return end != copy.c_str() && value == value ? value : fallback;
+inline int32_t ParseInt(std::string_view text, int32_t fallback) {
+  int32_t value = 0;
+  return TryParseInt(text, value) ? value : fallback;
 }
 
-// A choice shown in the menu and the setting value it writes.
+// Native string IDs. PC labels are appended to the game's language files in
+// setup/PcStrings.txt order, starting at 0x11D (IDS_PC_DISPLAY_MODE), so an
+// ID is 0x11D + its line number. Never reorder or remove lines.
+namespace text {
+inline constexpr uint32_t kOff = 0x4A;  // The game's own "Off".
+inline constexpr uint32_t kRenderScale = 0x16E;
+inline constexpr uint32_t kAuto = 0x16F;
+inline constexpr uint32_t k1x = 0x170;
+inline constexpr uint32_t k2x = 0x171;
+inline constexpr uint32_t k3x = 0x172;
+inline constexpr uint32_t kUpscaling = 0x173;
+inline constexpr uint32_t kBilinear = 0x174;
+inline constexpr uint32_t kFsr = 0x175;
+inline constexpr uint32_t kCas = 0x176;
+inline constexpr uint32_t kAntiAliasing = 0x177;
+inline constexpr uint32_t kFxaa = 0x178;
+inline constexpr uint32_t kFxaaHigh = 0x179;
+inline constexpr uint32_t kTextureFilter = 0x17A;
+inline constexpr uint32_t kDefault = 0x17B;
+inline constexpr uint32_t k4x = 0x17C;
+inline constexpr uint32_t k8x = 0x17D;
+inline constexpr uint32_t k16x = 0x17E;
+}  // namespace text
+
 struct GraphicsChoice {
-  const char* value;
-  const char* label;
+  uint32_t text_id;   // Shown after the row title.
+  const char* value;  // Written to the setting.
 };
 
-// present_effect: how the rendered picture is scaled to the window.
-inline constexpr std::array<GraphicsChoice, 3> kUpscaleChoices{{
-    {"bilinear", "Bilinear (fastest)"},
-    {"cas", "AMD FidelityFX CAS (sharpen)"},
-    {"fsr", "AMD FidelityFX FSR 1 (upscale + sharpen)"},
+struct GraphicsRow {
+  const char* setting;
+  uint32_t title_id;
+  uint32_t count;
+  std::array<GraphicsChoice, 5> choices;
+};
+
+// PC rows 4-7, in Settings order. Choice 0 is the low-end default and is
+// shown for any value the row does not list.
+inline constexpr uint32_t kFirstGraphicsRow = 4;
+inline constexpr std::array<GraphicsRow, 4> kGraphicsRows{{
+    {"bbr_render_scale", text::kRenderScale, 4,
+     {{{text::k1x, "1"}, {text::k2x, "2"}, {text::k3x, "3"}, {text::kAuto, "0"}}}},
+    {"present_effect", text::kUpscaling, 3,
+     {{{text::kBilinear, "bilinear"}, {text::kFsr, "fsr"}, {text::kCas, "cas"}}}},
+    {"swap_post_effect", text::kAntiAliasing, 3,
+     {{{text::kOff, "none"}, {text::kFxaa, "fxaa"}, {text::kFxaaHigh, "fxaa_extreme"}}}},
+    {"anisotropic_override", text::kTextureFilter, 5,
+     {{{text::kDefault, "-1"},
+       {text::k2x, "2"},
+       {text::k4x, "3"},
+       {text::k8x, "4"},
+       {text::k16x, "5"}}}},
 }};
 
-// swap_post_effect: post-process anti-aliasing on the game's frame.
-inline constexpr std::array<GraphicsChoice, 3> kAntiAliasingChoices{{
-    {"none", "Off"},
-    {"fxaa", "FXAA"},
-    {"fxaa_extreme", "FXAA (high quality)"},
-}};
+// Row 4-7 → table entry, or nullptr.
+inline const GraphicsRow* GraphicsRowFor(uint32_t pc_row) {
+  if (pc_row < kFirstGraphicsRow || pc_row >= kFirstGraphicsRow + kGraphicsRows.size()) {
+    return nullptr;
+  }
+  return &kGraphicsRows[pc_row - kFirstGraphicsRow];
+}
 
-// anisotropic_override: -1 keeps whatever the game asks for.
-inline constexpr std::array<GraphicsChoice, 5> kTextureFilterChoices{{
-    {"-1", "Game default"},
-    {"2", "Anisotropic 2x"},
-    {"3", "Anisotropic 4x"},
-    {"4", "Anisotropic 8x"},
-    {"5", "Anisotropic 16x"},
-}};
-
-inline constexpr std::array<GraphicsChoice, 4> kRenderScaleChoices{{
-    {"0", "Auto (follow Resolution)"},
-    {"1", "1x (1280x720)"},
-    {"2", "2x (2560x1440)"},
-    {"3", "3x (3840x2160)"},
-}};
-
-inline constexpr std::array<GraphicsChoice, 4> kAspectChoices{{
-    {"16:9", "16:9 (original)"},
-    {"4:3", "4:3"},
-    {"21:9", "21:9 (experimental)"},
-    {"32:9", "32:9 (experimental)"},
-}};
-
-inline constexpr std::array<GraphicsChoice, 2> kAspectMethodChoices{{
-    {"crop", "Crop the 16:9 picture"},
-    {"native", "Ask the game for 4:3"},
-}};
-
-// Index of a saved value in a choice table; the first entry when unknown.
-template <size_t N>
-inline size_t ChoiceIndex(const std::array<GraphicsChoice, N>& choices, std::string_view value) {
-  for (size_t i = 0; i < N; ++i) {
-    if (value == choices[i].value) return i;
+// Index of a saved value; numbers compare by value ("4" == "04").
+inline uint32_t ChoiceIndex(const GraphicsRow& row, std::string_view value) {
+  int32_t number = 0;
+  const bool numeric = TryParseInt(value, number);
+  for (uint32_t i = 0; i < row.count; ++i) {
+    int32_t choice = 0;
+    if (numeric ? TryParseInt(row.choices[i].value, choice) && choice == number
+                : value == row.choices[i].value) {
+      return i;
+    }
   }
   return 0;
 }
 
-// Integer-valued tables (texture filtering) also accept equivalent spellings.
-template <size_t N>
-inline size_t IntChoiceIndex(const std::array<GraphicsChoice, N>& choices, std::string_view value,
-                             int32_t fallback) {
-  const int32_t parsed = ParseInt(value, fallback);
-  for (size_t i = 0; i < N; ++i) {
-    if (ParseInt(choices[i].value, fallback - 1) == parsed) return i;
-  }
-  for (size_t i = 0; i < N; ++i) {
-    if (ParseInt(choices[i].value, fallback - 1) == fallback) return i;
-  }
-  return 0;
+// Vertical position (640x480 menu space) of Settings row `row`: the four
+// native rows, then PC rows 0-8. The original layout used 116 + 30 * row for
+// nine rows (last row ending near y 382); thirteen rows start higher and sit
+// 26 apart, the row height, so the last one ends near y 426. These numbers
+// live here rather than in the generated patch so they can be tuned after an
+// in-game check without new patch hashes.
+inline constexpr uint32_t kSettingsRowCount = 13;
+inline constexpr float kSettingsFirstRowY = 88.f;
+inline constexpr float kSettingsRowSpacing = 26.f;
+inline float SettingsRowY(uint32_t row) {
+  return kSettingsFirstRowY + kSettingsRowSpacing * float(std::min(row, kSettingsRowCount - 1));
 }
 
-// Sharpness shown as 0-100 %. CAS adds sharpness (0..1); FSR's RCAS takes a
-// reduction in stops (0 is sharpest, 2 is softest).
-inline float CasSharpnessToPercent(double additional) {
-  return float(std::clamp(additional, 0.0, 1.0) * 100.0);
-}
-inline double PercentToCasSharpness(float percent) {
-  return std::clamp(double(percent), 0.0, 100.0) / 100.0;
-}
-inline float FsrReductionToPercent(double reduction) {
-  return float((1.0 - std::clamp(reduction, 0.0, 2.0) / 2.0) * 100.0);
-}
-inline double PercentToFsrReduction(float percent) {
-  return (1.0 - std::clamp(double(percent), 0.0, 100.0) / 100.0) * 2.0;
-}
-
-// Low-end defaults, also used by Reset Display Settings and the menu's
-// Defaults button. Values are the runtime setting strings.
+// Low-end defaults, used by Reset Display Settings. Values are the runtime
+// setting strings.
 struct GraphicsDefault {
   const char* name;
   const char* value;

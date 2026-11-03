@@ -2,7 +2,9 @@
 param(
  [Parameter(Mandatory,ParameterSetName='Package')][string]$GamePackage,
  [Parameter(Mandatory,ParameterSetName='Directory')][string]$GameDirectory,
- [string]$SdkPrefix,[string]$OutputDirectory
+ [string]$SdkPrefix,[string]$OutputDirectory,
+ # Record patchedSha256 for generated.json entries marked PENDING (see Apply-SourcePatches.ps1).
+ [switch]$RecordPendingHashes
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
@@ -30,7 +32,7 @@ $config=Join-Path $stage 'boom_boom_rocket_manifest.toml'
 $p=Start-Process -FilePath $generator -ArgumentList @('--log-file',('"'+(Join-Path $stage 'codegen.log')+'"'),'codegen',('"'+$config+'"')) -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput (Join-Path $stage 'stdout.txt') -RedirectStandardError (Join-Path $stage 'stderr.txt')
 if($p.ExitCode -ne 0){throw "Code generation failed ($($p.ExitCode)); see $stage"}
 $generated=Join-Path $stage 'generated/default'
-& (Join-Path $PSScriptRoot 'Apply-SourcePatches.ps1') -Directory $generated -Manifest (Join-Path $root 'patches/generated.json')
+& (Join-Path $PSScriptRoot 'Apply-SourcePatches.ps1') -Directory $generated -Manifest (Join-Path $root 'patches/generated.json') -RecordPendingHashes:$RecordPendingHashes
 $actual=@(Get-ChildItem -LiteralPath $generated -File | Select-Object -ExpandProperty Name)
 if(@(Compare-Object $actual @($spec.files.file)).Count){throw 'Unexpected generator output set'}
 # Copy only verified canonical output. Existing local backups are not touched.

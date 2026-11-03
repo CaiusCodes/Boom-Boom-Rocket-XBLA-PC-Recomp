@@ -44,9 +44,8 @@ double BBR_AdjustJudgementTime(double seconds) {
   return bbr::timing_calibration.Adjust(seconds);
 }
 void BBR_ClearCustomMenuState(const char* name);
-bool BBR_IsSettingsScreen();
-// Settings > Reset Display Settings: the low-end defaults, including every
-// Graphics menu option (windowed 1280x720, 1x render scale, no extra effects).
+// Settings > Reset Display Settings: the low-end defaults, including the
+// graphics rows (windowed 1280x720, 1x render scale, no extra effects).
 void BBR_ResetDisplaySettings() {
   BoomBoomRocketApp::SetGraphicsDefaults();
   BoomBoomRocketApp::SetPcFullscreen(false);
@@ -79,9 +78,6 @@ uint32_t BBR_BeginUiScript(const char* name, uint8_t* base) {
   reader.active = false;
   bbr::native_help_reader.End();
   BBR_ClearCustomMenuState(name);
-  // Mirror the guest's Settings-screen flag for the Graphics menu button. Set
-  // here, on the guest thread that changes it, and read on the UI thread.
-  bbr::settings_screen_active.store(BBR_IsSettingsScreen(), std::memory_order_relaxed);
   if (!name) return 0;
   if (std::string_view(name) == "Main\\FirstTimePlay.lua") {
     bbr::native_help_reader.BeginFirstTimePlay(name, {base+0x822FE935u,2818});
@@ -164,6 +160,26 @@ void BBR_SetPcResolution(
       width,
       height,
       scale);
+}
+
+// Settings rows built by the generated hook (recomp.2). Rows 0-3 are the
+// game's own; 4-12 are PC rows (see graphics_options.h for 4-7).
+float BBR_SettingsRowY(uint32_t row) { return bbr::SettingsRowY(row); }
+uint32_t BBR_PcRowTitle(uint32_t row) {
+  const auto* graphics = bbr::GraphicsRowFor(row);
+  return graphics ? graphics->title_id : 1;  // IDS_NOWT
+}
+uint32_t BBR_PcRowChoiceCount(uint32_t row) {
+  const auto* graphics = bbr::GraphicsRowFor(row);
+  return graphics ? graphics->count : 0;
+}
+uint32_t BBR_PcRowChoiceText(uint32_t row, uint32_t choice) {
+  const auto* graphics = bbr::GraphicsRowFor(row);
+  return graphics && choice < graphics->count ? graphics->choices[choice].text_id : 1;
+}
+uint32_t BBR_PcRowChoice(uint32_t row) { return BoomBoomRocketApp::GetPcGraphicsChoice(row); }
+void BBR_SetPcRowChoice(uint32_t row, uint32_t choice) {
+  BoomBoomRocketApp::SetPcGraphicsChoice(row, choice);
 }
 
 REX_DEFINE_APP(boom_boom_rocket, BoomBoomRocketApp::Create)

@@ -6,7 +6,11 @@
 #include <iostream>
 #include <stdexcept>
 #include <fstream>
+#include <vector>
 using X_RESULT = rex::X_RESULT;
+#ifndef BBR_SOURCE_DIR
+#define BBR_SOURCE_DIR "."
+#endif
 
 void Check(bool ok, const char* name) {
   if (!ok) throw std::runtime_error(name);
@@ -44,9 +48,8 @@ int main() {
         "any-key title accepts ordinary, unmapped and function keys");
   Check(!bbr::IsTitleStartKey(1) && !bbr::IsTitleStartKey(2) &&
         !bbr::IsTitleStartKey(0x10) && !bbr::IsTitleStartKey(0x11) &&
-        !bbr::IsTitleStartKey(0x5B) && !bbr::IsTitleStartKey(256) &&
-        !bbr::IsTitleStartKey(0x71),
-        "any-key policy excludes mouse, modifiers, F2 and invalid key codes");
+        !bbr::IsTitleStartKey(0x5B) && !bbr::IsTitleStartKey(256),
+        "any-key policy excludes mouse, modifiers and invalid key codes");
   for(uint32_t count : {2u,3u,4u,11u}) {
     uint32_t choice=0;
     for(uint32_t step=0;step<count;++step) {
@@ -153,19 +156,66 @@ int main() {
     Check(bbr::AutoRenderScaleForHeight(720)==1 && bbr::AutoRenderScaleForHeight(1080)==2 &&
           bbr::AutoRenderScaleForHeight(1440)==2 && bbr::AutoRenderScaleForHeight(2160)==3,
           "auto render scale matches the original Resolution rows");
-    Check(bbr::ChoiceIndex(bbr::kUpscaleChoices,"fsr")==2 &&
-          bbr::ChoiceIndex(bbr::kUpscaleChoices,"fsr3")==0 &&
-          bbr::ChoiceIndex(bbr::kAntiAliasingChoices,"fxaa_extreme")==2,
+    const auto* scale_row=bbr::GraphicsRowFor(4);
+    const auto* upscale_row=bbr::GraphicsRowFor(5);
+    const auto* aa_row=bbr::GraphicsRowFor(6);
+    const auto* filter_row=bbr::GraphicsRowFor(7);
+    Check(scale_row && upscale_row && aa_row && filter_row &&
+          !bbr::GraphicsRowFor(3) && !bbr::GraphicsRowFor(8),
+          "Settings rows 4-7 are the graphics rows; Show FPS and Reset are not");
+    Check(std::string(scale_row->setting)=="bbr_render_scale" &&
+          std::string(upscale_row->setting)=="present_effect" &&
+          std::string(aa_row->setting)=="swap_post_effect" &&
+          std::string(filter_row->setting)=="anisotropic_override",
+          "graphics rows drive the expected settings");
+    Check(bbr::ChoiceIndex(*upscale_row,"fsr")==1 && bbr::ChoiceIndex(*upscale_row,"cas")==2 &&
+          bbr::ChoiceIndex(*upscale_row,"fsr3")==0 &&
+          bbr::ChoiceIndex(*aa_row,"fxaa_extreme")==2,
           "string choices map saved values, unknown values show the first entry");
-    Check(bbr::IntChoiceIndex(bbr::kTextureFilterChoices,"5",-1)==4 &&
-          bbr::IntChoiceIndex(bbr::kTextureFilterChoices,"-1",-1)==0 &&
-          bbr::IntChoiceIndex(bbr::kTextureFilterChoices,"1",-1)==0 &&
-          bbr::IntChoiceIndex(bbr::kRenderScaleChoices,"2",1)==2,
-          "integer choices map saved values, unlisted values show the fallback");
-    Check(bbr::FsrReductionToPercent(0)==100.f && bbr::FsrReductionToPercent(2)==0.f &&
-          bbr::PercentToFsrReduction(90.f)>0.199 && bbr::PercentToFsrReduction(90.f)<0.201 &&
-          bbr::CasSharpnessToPercent(0.5)==50.f && bbr::PercentToCasSharpness(250.f)==1.0,
-          "sharpness percentages map to CAS and FSR ranges");
+    Check(bbr::ChoiceIndex(*filter_row,"5")==4 && bbr::ChoiceIndex(*filter_row,"-1")==0 &&
+          bbr::ChoiceIndex(*filter_row,"1")==0 && bbr::ChoiceIndex(*scale_row,"2")==1 &&
+          bbr::ChoiceIndex(*scale_row,"0")==3 && bbr::ChoiceIndex(*scale_row,"03")==2,
+          "numeric choices compare by value, unlisted values show the first entry");
+    bool choices_fit=true, first_choice_is_default=true;
+    for(const auto& row:bbr::kGraphicsRows) {
+      choices_fit &= row.count>=2 && row.count<=row.choices.size();
+      for(uint32_t i=0;i<row.count;++i) choices_fit &= row.choices[i].value && row.choices[i].text_id;
+      bool found=false;
+      for(const auto& setting:bbr::kGraphicsDefaults) {
+        if(std::string(setting.name)==row.setting) {
+          found=true;
+          first_choice_is_default &= bbr::ChoiceIndex(row,setting.value)==0;
+        }
+      }
+      first_choice_is_default &= found;
+    }
+    Check(choices_fit,"every graphics row has 2-5 labelled choices");
+    Check(first_choice_is_default,"each row's first choice is its low-end default");
+    {
+      // Labels are appended to the language files in PcStrings.txt order from 0x11D.
+      std::ifstream strings(std::string(BBR_SOURCE_DIR)+"/setup/PcStrings.txt");
+      std::vector<std::string> keys; std::string line;
+      while(std::getline(strings,line)) {
+        if(!line.empty() && line.back()=='\r') line.pop_back();
+        std::string key=line.substr(0,line.find('='));
+        while(!key.empty() && key.back()==' ') key.pop_back();
+        keys.push_back(key);
+      }
+      auto key_for=[&](uint32_t id){ return id>=0x11D && id-0x11D<keys.size() ? keys[id-0x11D] : std::string(); };
+      Check(key_for(bbr::text::kRenderScale)=="IDS_PC_RENDER_SCALE" &&
+            key_for(bbr::text::kUpscaling)=="IDS_PC_UPSCALING" &&
+            key_for(bbr::text::kAntiAliasing)=="IDS_PC_ANTI_ALIASING" &&
+            key_for(bbr::text::kTextureFilter)=="IDS_PC_TEXTURE_FILTER" &&
+            key_for(bbr::text::kFsr)=="IDS_PC_FSR" && key_for(bbr::text::k16x)=="IDS_PC_SCALE_16X",
+            "graphics label IDs match their lines in PcStrings.txt");
+    }
+    bool rows_ordered=true;
+    for(uint32_t row=1;row<bbr::kSettingsRowCount;++row) {
+      rows_ordered &= bbr::SettingsRowY(row)-bbr::SettingsRowY(row-1)>=26.f;
+    }
+    Check(rows_ordered && bbr::SettingsRowY(0)>=80.f &&
+          bbr::SettingsRowY(bbr::kSettingsRowCount-1)+26.f<=430.f,
+          "thirteen Settings rows stay apart and inside the 640x480 menu");
     bool render_default=false, effect_default=false;
     for(const auto& setting:bbr::kGraphicsDefaults) {
       render_default |= std::string(setting.name)=="bbr_render_scale" && std::string(setting.value)=="1";

@@ -23,8 +23,7 @@ inline uint32_t TitlePromptId(uint32_t id, bool title, bool controller) {
 inline bool IsTitleStartKey(uint16_t key) {
   // Ordinary keys, including unmapped letters and function keys. Modifier /
   // system keys alone must not turn a desktop shortcut into a game action.
-  // F2 (0x71) opens the Graphics menu instead.
-  return key >= 8 && key < 256 && key != 0x10 && key != 0x11 && key != 0x71 &&
+  return key >= 8 && key < 256 && key != 0x10 && key != 0x11 &&
          key != 0x12 && key != 0x5B && key != 0x5C && key != 0x5D &&
          (key < 0xA0 || key > 0xA5);
 }
