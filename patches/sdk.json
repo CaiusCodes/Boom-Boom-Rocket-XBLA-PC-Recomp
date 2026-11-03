@@ -802,6 +802,23 @@
           ]
         }
       ]
+    },
+    {
+      "file": "src/kernel/xboxkrnl/xboxkrnl_video.cpp",
+      "rawSha256": "5E8FA946B62678CCF8A29BBDA170F5365AF881238C1F77F1FF85E198116239F3",
+      "patchedSha256": "46AA43FCF0005F1A631771B53D65115D72F89E147C0A0751669CD0D6420B3087",
+      "edits": [
+        {
+          "index": 240,
+          "remove": 1,
+          "insert": [
+            "  // A 4:3 (or narrower) mode is a standard-definition-shaped display. The",
+            "  // console reports it as non-widescreen so titles select their 4:3 layout;",
+            "  // every wider mode, including 16:9 and ultrawide, remains widescreen.",
+            "  video_mode->is_widescreen = display_width * 3 > display_height * 4;"
+          ]
+        }
+      ]
     }
   ]
 }

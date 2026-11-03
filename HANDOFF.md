@@ -105,7 +105,7 @@ imported patches need upgrading. Existing label IDs must remain stable.
 | `setup/README.txt` | Current end-user README copied into portable builds |
 | `tools/` | SDK fetch/build, extraction, regeneration, patching, packaging and tests |
 | `patches/generated.json` | Hash-guarded changes to four of 16 generated files |
-| `patches/sdk.json` | Hash-guarded changes to 21 files of pinned upstream SDK |
+| `patches/sdk.json` | Hash-guarded changes to 22 files of pinned upstream SDK |
 | `generated/rexglue.cmake` | Required tracked build glue; despite its header, contains the project's regeneration target |
 | `generated/default/` | Ignored, reproducible translated game source; never commit |
 | `packaging/` | Runtime defaults, licence bundle, dependency-source instructions and prepared release notes |
@@ -383,7 +383,7 @@ Diagnostics:
 - DPI-scaled WinForms layout and procedural artwork replaced fixed/cluttered
   setup controls. Optional DLC lives in first setup and main-menu Download Content;
   no extra Manage Game Files row is exposed in Help & Options.
-- Only 21 relevant SDK files are patched, not a copied shared SDK. Shared shooter,
+- Only 22 relevant SDK files are patched, not a copied shared SDK. Shared shooter,
   network/LIVE/netplay, unrelated occlusion/timing hacks were intentionally omitted.
   libmspack uses its real source directory rather than Windows symlink placeholders.
 
@@ -422,6 +422,7 @@ References and attribution:
 
 - [Pinned ReXGlue source](https://github.com/rexglue/rexglue-sdk/tree/3eb9b511b4140d2769e27be63eae57d41bfa2afa)
   and its fetched `docs/`, `.gitmodules`, CMake dependency definitions.
+- [Performance/aspect-ratio/renderer investigation](docs/performance-investigation.md).
 - [Launcher notes](docs/launcher.md), [patch notes](patches/README.md),
   [runtime dependency-source/relink instructions](packaging/DEPENDENCY-SOURCE.txt).
 - [Velocity](https://github.com/hetelek/Velocity) and Free60 STFS format research

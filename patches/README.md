@@ -22,11 +22,12 @@ Compared with the known-working source, release regeneration removes only old
 ofstream tracing and its read-only diagnostic memory scans, and normalizes line
 endings. No AE118 tracing is added. Private before/after copies remain in `out/`.
 
-`sdk.json` patches 21 files of pinned ReXGlue: graphics context rebuild and guest
+`sdk.json` patches 22 files of pinned ReXGlue: graphics context rebuild and guest
 FPS count (GPU ABI 2), FPS overlay, config access/TOML escaping, window title and
 logical-size fitting, modal input capture, host FP exception masking, standalone
 title termination, keyboard keystroke merging when a connected controller is idle,
-and Windows-safe libmspack source selection.
+Windows-safe libmspack source selection, and reporting 4:3 (or narrower) guest
+video modes as non-widescreen.
 
 Not included from the shared development SDK: network sockets/LIVE/netplay/
 leaderboards/party services and clock sync, relative mouse/shooter mappings,
