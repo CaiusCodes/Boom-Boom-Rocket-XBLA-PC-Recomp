@@ -10,13 +10,30 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(BBR_GAME_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/private/input" CACHE PATH "Private extracted original game")
 set(BBR_SDK_PREFIX "${CMAKE_CURRENT_SOURCE_DIR}/out/sdk-install" CACHE PATH "Pinned patched SDK install prefix")
+if(NOT EXISTS "${BBR_SDK_PREFIX}/lib/cmake/rexglue/rexglueConfig.cmake")
+    message(FATAL_ERROR "BBR's pinned SDK install is missing at ${BBR_SDK_PREFIX}; run tools/Setup-Sdk.ps1")
+endif()
+set(CMAKE_FIND_USE_PACKAGE_REGISTRY OFF)
+set(rexglue_DIR "${BBR_SDK_PREFIX}/lib/cmake/rexglue" CACHE PATH "BBR's pinned ReXGlue package" FORCE)
 list(PREPEND CMAKE_PREFIX_PATH "${BBR_SDK_PREFIX}")
+function(bbr_check_sdk_dependency_dirs)
+    foreach(_package SDL3 Snappy fmt spdlog utf8cpp)
+        if(DEFINED ${_package}_DIR AND NOT "${${_package}_DIR}" STREQUAL "")
+            cmake_path(IS_PREFIX BBR_SDK_PREFIX "${${_package}_DIR}" NORMALIZE _is_local)
+            if(NOT _is_local)
+                message(FATAL_ERROR "${_package}_DIR points outside BBR's pinned SDK: ${${_package}_DIR}. Clear stale package cache entries with cmake -U '*_DIR' --preset win-amd64-release")
+            endif()
+        endif()
+    endforeach()
+endfunction()
+bbr_check_sdk_dependency_dirs()
 # Prevent assert/__FILE__ strings from disclosing the developer's checkout.
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_compile_options("-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=project/")
 endif()
 
 include(generated/rexglue.cmake)
+bbr_check_sdk_dependency_dirs()
 
 # Sources
 set(BOOMBOOMROCKET_SOURCES

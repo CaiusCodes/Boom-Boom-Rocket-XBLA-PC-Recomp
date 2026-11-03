@@ -7,18 +7,29 @@
 /userdata/
 /logs/
 /private/
+/imports/
+/resources/
+/keys/
 /assets_import_tmp/
 /sdk/
 /deps/
 
 # Never commit retail packages or extracted Xbox game content.
 *.xex
+*.xexp
+*.iso
+*.dvd
 *.xma
 *.xpr
 *.stfs
 *.live
 *.pirs
 *.con
+*.key
+*.keys
+*.pem
+*.pfx
+*.p12
 
 # Compiled output, archives, debugging artifacts, and local caches.
 *.exe
@@ -61,7 +72,7 @@ Desktop.ini
 .env.*
 !.env.example
 
-# Clean regeneration and all four manual hook locations are hash-verified by
+# Regeneration and all four hook locations are hash-verified by
 # tools/Regenerate.ps1 and patches/generated.json. Never publish translated code.
 /generated/default/
 # Private historical investigation notes contain machine-specific paths.
@@ -78,3 +89,4 @@ Desktop.ini
 /packaging/github/gitignore.txt
 # Keep original packages outside this workspace: extensionless STFS packages
 # cannot be reliably excluded by extension-based rules.
+# Alternatively use ignored private/packages/ and private/input/; see HANDOFF.md.

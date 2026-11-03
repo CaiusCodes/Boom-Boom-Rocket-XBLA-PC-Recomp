@@ -132,16 +132,17 @@ You need Git, CMake 3.25+, Ninja, Clang 18+, Windows PowerShell, and the Visual
 Studio C++ Build Tools with Windows SDK, plus your own game package. Tested with
 Clang 22.1.8, CMake 4.4.2, Ninja 1.13.2 and .NET Framework 4.8.
 
-Latest local verification warning: fresh ReXGlue code generation exited
-unexpectedly. The updated deterministic hooks passed replay against previously
-verified raw generator output, but a new full generation was not confirmed on
-this machine. The runtime build and 89 launcher/import checks passed.
+Start with [HANDOFF.md](HANDOFF.md) for the complete clean-clone build procedure,
+private game-input locations, architecture, testing and known limitations.
+Fresh generation with the pinned SDK passed all 16 generated-source hashes in
+the November 2026 handoff check. Earlier intermittent generator crashes and the
+difference between current `main` and the protected old release are documented
+there; do not use old build output to bypass generation checks.
 
 From the project directory:
 
 ```powershell
-./tools/Get-Sdk.ps1
-./tools/Build-Sdk.ps1
+./tools/Setup-Sdk.ps1
 ./tools/Regenerate.ps1 -GamePackage "PATH_TO_YOUR_ORIGINAL_PACKAGE"
 cmake --preset win-amd64-release
 cmake --build --preset win-amd64-release --target boom_boom_rocket

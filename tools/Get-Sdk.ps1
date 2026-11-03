@@ -27,7 +27,7 @@ foreach($module in $modules) {
   $url= & git -C $Destination config -f .gitmodules --get "submodule.$relative.url"
   GitRun @('-C',(Join-Path $Destination $relative),'remote','set-url','origin',$url)
  } elseif(-not (Test-Path -LiteralPath (Join-Path $Destination "$relative/.git"))) {
-  GitRun @('-C',$Destination,'submodule','update','--init','--recursive','--',$relative)
+  GitRun @('-C',$Destination,'submodule','update','--init','--',$relative)
  }
  $actual=& git -C (Join-Path $Destination $relative) rev-parse HEAD
  if($actual -ne $expected){throw "Dependency pin mismatch: $module"}

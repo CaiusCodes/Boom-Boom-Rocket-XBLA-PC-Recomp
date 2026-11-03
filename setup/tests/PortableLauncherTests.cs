@@ -7,6 +7,8 @@ using System.Threading;
 using System.Windows.Forms;
 using Bbr.Setup;
 
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
+
 // Private integration fixtures are generated ONLY from the user's local input.
 // No package, XEX, retail file or translated source is stored in this test.
 internal static class PortableLauncherTests {
@@ -111,6 +113,9 @@ internal static class PortableLauncherTests {
     }
     [STAThread] static int Main(string[] args) {
         try {
+            // Match Program.Main before any path APIs cache legacy .NET defaults.
+            AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling",false);
+            AppContext.SetSwitch("Switch.System.IO.BlockLongPaths",false);
             if(args[0]=="--crash") {
                 var interrupted=new PortableGame(args[1]);interrupted.AfterMoveForTest=i=>Environment.Exit(77);
                 interrupted.Import(args[2],false,(p,s)=>{},CancellationToken.None);return 99;
