@@ -16,8 +16,8 @@ if(-not (Test-Path -LiteralPath (Join-Path $Destination '.git'))) {
 }
 $head=& git -C $Destination rev-parse HEAD
 if($head -ne $pin){throw 'SDK checkout does not match the pinned commit.'}
-# Only the dependencies used by the Windows D3D12/tool build are fetched.
-$modules=@('cli11','libmspack','FFmpeg','tomlplusplus','simde','xxHash','spdlog','fmt','snappy','utfcpp','imgui','sdl3','tracy','o1heap','inja')
+# Only the dependencies used by the Windows D3D12 + Vulkan/tool build are fetched.
+$modules=@('cli11','libmspack','FFmpeg','tomlplusplus','simde','xxHash','spdlog','fmt','snappy','utfcpp','imgui','sdl3','tracy','o1heap','inja','volk','vulkan-headers','vulkan-memory-allocator','spirv-headers','spirv-tools','glslang')
 foreach($module in $modules) {
  $relative='thirdparty/'+$module
  $expected=(& git -C $Destination ls-tree HEAD -- $relative).Split()[2]

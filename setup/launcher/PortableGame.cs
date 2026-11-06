@@ -314,8 +314,24 @@ namespace Bbr.Setup {
                 if(!Ready())throw new IOException("Select your original game package first.");
                 string runtime=Path.Combine(Resources,"boom_boom_rocket.exe");
                 if(!File.Exists(runtime))throw new IOException("Runtime is missing. Extract the complete download, including resources.");
-                Process.Start(new ProcessStartInfo(runtime){WorkingDirectory=Resources,UseShellExecute=false});
+                if(!CpuSupported())throw new IOException(UnsupportedCpuMessage);
+                using(var process=Process.Start(new ProcessStartInfo(runtime){WorkingDirectory=Resources,UseShellExecute=false})) {
+                    // The runtime is built for x86-64-v3 (AVX2/FMA/BMI2). An older CPU
+                    // stops it at once with STATUS_ILLEGAL_INSTRUCTION; explain that
+                    // instead of the game silently not opening.
+                    if(process!=null&&process.WaitForExit(3000)&&process.ExitCode==unchecked((int)0xC000001D))
+                        throw new IOException(UnsupportedCpuMessage);
+                }
             }
         }
+        [DllImport("kernel32.dll")] static extern bool IsProcessorFeaturePresent(uint feature);
+        const uint PfAvx=39,PfAvx2=40;
+        // A plain API query, no generated code. Windows builds that predate these
+        // feature IDs report both as absent, so only "AVX but no AVX2" (Sandy/Ivy
+        // Bridge, AMD Bulldozer/Piledriver) is rejected here; anything else is left
+        // to the STATUS_ILLEGAL_INSTRUCTION check above.
+        internal static bool CpuSupported(){return IsProcessorFeaturePresent(PfAvx2)||!IsProcessorFeaturePresent(PfAvx);}
+        internal const string UnsupportedCpuMessage="This PC's processor is not supported. Boom Boom Rocket needs a CPU with AVX2 "+
+            "(Intel Core 4th generation \"Haswell\" or newer, or AMD Ryzen / Excavator or newer).";
     }
 }

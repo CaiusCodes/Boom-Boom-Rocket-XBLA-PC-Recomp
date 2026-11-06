@@ -133,7 +133,7 @@
     {
       "file": "include/rex/ppc/context.h",
       "rawSha256": "115AF7D8FADEC3D9E07C2F6AC2EC129CD0E361B871B938972DA41850CDD56B00",
-      "patchedSha256": "9955840A504B57EF4EE3A0134A50A00AC356DD4EFCD24E54B1172C291FCD8B82",
+      "patchedSha256": "C66378FD1AC71360DB969056240BC424D1A7B3DC4A4C7F8AC953EADD361C4FE3",
       "edits": [
         {
           "index": 198,
@@ -143,9 +143,14 @@
             "    // deliver a guest-visible FP exception interrupt, so re-assert the mask",
             "    // in case something else running on this thread (a driver, a codec, an",
             "    // SIMD builder for a saturating conversion) touched MXCSR/FPCR without",
-            "    // preserving it.",
-            "    Platform::InitHostExceptions(csr);",
-            "    setcsr(csr);"
+            "    // preserving it. Only write MXCSR/FPCR back when the mask actually needed",
+            "    // re-asserting: the write is serialising and mffs is common.",
+            "    uint32_t masked = csr;",
+            "    Platform::InitHostExceptions(masked);",
+            "    if (masked != csr) [[unlikely]] {",
+            "      csr = masked;",
+            "      setcsr(csr);",
+            "    }"
           ]
         }
       ]
@@ -655,21 +660,49 @@
     {
       "file": "src/graphics/graphics_system.cpp",
       "rawSha256": "26F2CC48303E1638C9E5A0C7C90D9C02902E6F678EF745339A9F6606BAE621AF",
-      "patchedSha256": "6ACB5874C340915C6115AED03330A8D99C316265FFC3F67D352424234D381F3F",
+      "patchedSha256": "40987CFDC8024F4EB16E411B8D6F85853A2F9BB2177EAEC3C09604015E1785FE",
       "edits": [
+        {
+          "index": 38,
+          "remove": 2,
+          "insert": [
+            "    .allowed({\"none\", \"fxaa\", \"fxaa_extreme\"});"
+          ]
+        },
         {
           "index": 44,
           "remove": 1,
           "insert": []
         },
         {
-          "index": 82,
+          "index": 81,
           "remove": 0,
           "insert": [
+            "",
             "uint64_t GraphicsSystem::guest_frame_count() const {",
             "  return command_processor_ ? command_processor_->guest_frame_count() : 0;",
-            "}",
-            ""
+            "}"
+          ]
+        },
+        {
+          "index": 142,
+          "remove": 0,
+          "insert": [
+            "  // Apply later changes immediately. The command processor reads the effect",
+            "  // on every swap, so no context rebuild is needed.",
+            "  rex::cvar::RegisterChangeCallback(",
+            "      \"swap_post_effect\", [this](std::string_view, std::string_view value) {",
+            "        if (command_processor_) {",
+            "          command_processor_->SetDesiredSwapPostEffect(ParseSwapPostEffect(std::string(value)));",
+            "        }",
+            "      });"
+          ]
+        },
+        {
+          "index": 189,
+          "remove": 0,
+          "insert": [
+            "  rex::cvar::UnregisterChangeCallbacks(\"swap_post_effect\");"
           ]
         },
         {
@@ -799,6 +832,409 @@
           "insert": [
             "# Use real upstream sources, not cabextract symlinks (portable Windows checkout).",
             "set(MSPACK_DIR \"${CMAKE_CURRENT_SOURCE_DIR}/libmspack/libmspack/mspack\")"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/kernel/xboxkrnl/xboxkrnl_video.cpp",
+      "rawSha256": "5E8FA946B62678CCF8A29BBDA170F5365AF881238C1F77F1FF85E198116239F3",
+      "patchedSha256": "46AA43FCF0005F1A631771B53D65115D72F89E147C0A0751669CD0D6420B3087",
+      "edits": [
+        {
+          "index": 240,
+          "remove": 1,
+          "insert": [
+            "  // A 4:3 (or narrower) mode is a standard-definition-shaped display. The",
+            "  // console reports it as non-widescreen so titles select their 4:3 layout;",
+            "  // every wider mode, including 16:9 and ultrawide, remains widescreen.",
+            "  video_mode->is_widescreen = display_width * 3 > display_height * 4;"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/ui/presenter.cpp",
+      "rawSha256": "59FBDFBBE8EEA7D589976BF1FD019D786CC7F1BBED154C6A6A16E18ADBDAD8D4",
+      "patchedSha256": "D5DEB125894B7EEA103EFE3DD538C4E3A414031FD83B4AE89864D1F8833D4DC7",
+      "edits": [
+        {
+          "index": 45,
+          "remove": 2,
+          "insert": [
+            "    .allowed({\"bilinear\", \"cas\", \"fsr\", \"fsr2\", \"fsr3\"});"
+          ]
+        },
+        {
+          "index": 52,
+          "remove": 2,
+          "insert": [
+            "           rex::ui::Presenter::GuestOutputPaintConfig::kCasAdditionalSharpnessMax);"
+          ]
+        },
+        {
+          "index": 65,
+          "remove": 2,
+          "insert": [
+            "           rex::ui::Presenter::GuestOutputPaintConfig::kFsrSharpnessReductionMax);"
+          ]
+        },
+        {
+          "index": 80,
+          "remove": 2,
+          "insert": [
+            "                    \"Enable output dithering in the final present pass\");"
+          ]
+        },
+        {
+          "index": 86,
+          "remove": 0,
+          "insert": [
+            "",
+            "// Integer settings so they can change while the presenter reads them.",
+            "REXCVAR_DEFINE_INT32(present_source_aspect, 0, \"UI/Presenter\",",
+            "                     \"Aspect ratio of the guest image: 0 display (guest video mode), \"",
+            "                     \"1 frontbuffer (square guest pixels), 2 auto (frontbuffer when the guest \"",
+            "                     \"ignored the video mode aspect)\")",
+            "    .range(0, 2);",
+            "",
+            "REXCVAR_DEFINE_INT32(present_crop_aspect_x, 0, \"UI/Presenter\",",
+            "                     \"Crop the guest image to present_crop_aspect_x:present_crop_aspect_y \"",
+            "                     \"(for example 4:3) and letterbox/pillarbox the result; 0 disables cropping\")",
+            "    .range(0, 100000);",
+            "",
+            "REXCVAR_DEFINE_INT32(present_crop_aspect_y, 0, \"UI/Presenter\",",
+            "                     \"Height part of present_crop_aspect_x; 0 disables cropping\")",
+            "    .range(0, 100000);"
+          ]
+        },
+        {
+          "index": 651,
+          "remove": 0,
+          "insert": [
+            "void Presenter::ReloadGuestOutputPaintConfigFromUIThread() {",
+            "  SetGuestOutputPaintConfigFromUIThread(BuildGuestOutputPaintConfigFromCVar());",
+            "}",
+            ""
+          ]
+        },
+        {
+          "index": 897,
+          "remove": 0,
+          "insert": [
+            "  // Aspect ratio of the guest image. By default it is the guest video mode's",
+            "  // display aspect ratio. A title that ignores a non-16:9 video mode keeps",
+            "  // presenting its native frontbuffer; \"auto\" then preserves the frontbuffer's",
+            "  // square pixels instead of stretching it to the reported display shape.",
+            "  uint32_t source_aspect_x = properties.display_aspect_ratio_x;",
+            "  uint32_t source_aspect_y = properties.display_aspect_ratio_y;",
+            "  {",
+            "    const int32_t source_aspect_mode = REXCVAR_GET(present_source_aspect);",
+            "    const uint64_t frontbuffer_cross = uint64_t(properties.frontbuffer_width) * source_aspect_y;",
+            "    const uint64_t display_cross = uint64_t(properties.frontbuffer_height) * source_aspect_x;",
+            "    const uint64_t cross_difference = frontbuffer_cross > display_cross",
+            "                                          ? frontbuffer_cross - display_cross",
+            "                                          : display_cross - frontbuffer_cross;",
+            "    const bool mismatch = cross_difference * 100 > display_cross;",
+            "    const bool use_frontbuffer =",
+            "        source_aspect_mode == 1 || (source_aspect_mode == 2 && mismatch);",
+            "    if (use_frontbuffer) {",
+            "      source_aspect_x = properties.frontbuffer_width;",
+            "      source_aspect_y = properties.frontbuffer_height;",
+            "    }",
+            "    static std::atomic<uint64_t> logged_aspect_key{0};",
+            "    const uint64_t aspect_key = (uint64_t(properties.frontbuffer_width) << 48) ^",
+            "                                (uint64_t(properties.frontbuffer_height) << 32) ^",
+            "                                (uint64_t(properties.display_aspect_ratio_x) << 16) ^",
+            "                                uint64_t(properties.display_aspect_ratio_y) ^",
+            "                                (use_frontbuffer ? 1ull << 63 : 0);",
+            "    if (logged_aspect_key.exchange(aspect_key) != aspect_key) {",
+            "      REXLOG_INFO(",
+            "          \"Presenter: guest frontbuffer {}x{}, guest display {}x{}; aspect mode {} uses {}\",",
+            "          properties.frontbuffer_width, properties.frontbuffer_height,",
+            "          properties.display_aspect_ratio_x, properties.display_aspect_ratio_y,",
+            "          source_aspect_mode == 1 ? \"frontbuffer\" : source_aspect_mode == 2 ? \"auto\" : \"display\",",
+            "          use_frontbuffer ? \"frontbuffer\" : \"display\");",
+            "    }",
+            "  }",
+            "",
+            "  // Optional crop: fit a box of the crop aspect ratio inside the surface, then",
+            "  // make the guest image cover that box. Parts of the image outside the box are",
+            "  // cleared by the letterbox pass, which runs after the final effect draw.",
+            "  const uint32_t crop_aspect_x = uint32_t(std::max(REXCVAR_GET(present_crop_aspect_x), 0));",
+            "  const uint32_t crop_aspect_y = uint32_t(std::max(REXCVAR_GET(present_crop_aspect_y), 0));",
+            "  const bool crop = crop_aspect_x && crop_aspect_y;",
+            "  int32_t visible_x = 0, visible_y = 0;",
+            "  uint32_t visible_width = surface_width_in_paint_connection_;",
+            "  uint32_t visible_height = surface_height_in_paint_connection_;",
+            ""
+          ]
+        },
+        {
+          "index": 901,
+          "remove": 2,
+          "insert": [
+            "  if (crop) {",
+            "    if (uint64_t(surface_width_in_paint_connection_) * crop_aspect_y >",
+            "        uint64_t(surface_height_in_paint_connection_) * crop_aspect_x) {",
+            "      visible_width =",
+            "          rescale_unsigned(surface_height_in_paint_connection_, crop_aspect_x, crop_aspect_y);",
+            "    } else {",
+            "      visible_height =",
+            "          rescale_unsigned(surface_width_in_paint_connection_, crop_aspect_y, crop_aspect_x);",
+            "    }",
+            "    visible_x = (int32_t(surface_width_in_paint_connection_) - int32_t(visible_width)) / 2;",
+            "    visible_y = (int32_t(surface_height_in_paint_connection_) - int32_t(visible_height)) / 2;",
+            "    if (uint64_t(visible_width) * source_aspect_y > uint64_t(visible_height) * source_aspect_x) {",
+            "      // The box is wider than the image - fill the width, crop top and bottom.",
+            "      output_width = visible_width;",
+            "      output_height = rescale_unsigned(visible_width, source_aspect_y, source_aspect_x);",
+            "    } else {",
+            "      // The box is narrower than the image - fill the height, crop the sides.",
+            "      output_height = visible_height;",
+            "      output_width = rescale_unsigned(visible_height, source_aspect_x, source_aspect_y);",
+            "    }",
+            "    flow.output_x = visible_x + (int32_t(visible_width) - int32_t(output_width)) / 2;",
+            "    flow.output_y = visible_y + (int32_t(visible_height) - int32_t(output_height)) / 2;",
+            "  } else if (uint64_t(surface_width_in_paint_connection_) * source_aspect_y >",
+            "             uint64_t(surface_height_in_paint_connection_) * source_aspect_x) {"
+          ]
+        },
+        {
+          "index": 916,
+          "remove": 2,
+          "insert": [
+            "        rescale_unsigned(surface_width_in_paint_connection_, source_aspect_y, source_aspect_x);"
+          ]
+        },
+        {
+          "index": 926,
+          "remove": 2,
+          "insert": [
+            "                                      source_aspect_x, source_aspect_y * present_safe_area);"
+          ]
+        },
+        {
+          "index": 951,
+          "remove": 2,
+          "insert": [
+            "        rescale_unsigned(surface_height_in_paint_connection_, source_aspect_x, source_aspect_y);"
+          ]
+        },
+        {
+          "index": 961,
+          "remove": 2,
+          "insert": [
+            "                                       source_aspect_y, source_aspect_x * present_safe_area);"
+          ]
+        },
+        {
+          "index": 992,
+          "remove": 0,
+          "insert": [
+            "  if (crop) {",
+            "    if (host_rt_width != surface_width_in_paint_connection_) {",
+            "      visible_x = rescale_signed(visible_x, host_rt_width, surface_width_in_paint_connection_);",
+            "      visible_width =",
+            "          rescale_unsigned(visible_width, host_rt_width, surface_width_in_paint_connection_);",
+            "    }",
+            "    if (host_rt_height != surface_height_in_paint_connection_) {",
+            "      visible_y = rescale_signed(visible_y, host_rt_height, surface_height_in_paint_connection_);",
+            "      visible_height =",
+            "          rescale_unsigned(visible_height, host_rt_height, surface_height_in_paint_connection_);",
+            "    }",
+            "  }"
+          ]
+        },
+        {
+          "index": 1002,
+          "remove": 2,
+          "insert": [
+            "  if (!crop && flow.output_x >= 0 && flow.output_y >= 0 && flow.output_x <= 1 &&",
+            "      flow.output_y <= 1 && output_width < host_rt_width && output_height < host_rt_height) {"
+          ]
+        },
+        {
+          "index": 1213,
+          "remove": 1,
+          "insert": [
+            "  // Calculate the letterbox geometry. With cropping, the guest image covers",
+            "  // the visible box and everything outside the box is cleared."
+          ]
+        },
+        {
+          "index": 1215,
+          "remove": 0,
+          "insert": [
+            "    const int32_t clip_x = crop ? std::max(visible_x, flow.output_x) : flow.output_x;",
+            "    const int32_t clip_y = crop ? std::max(visible_y, flow.output_y) : flow.output_y;",
+            "    const int32_t clip_right =",
+            "        crop ? std::min(visible_x + int32_t(visible_width), output_right) : output_right;",
+            "    const int32_t clip_bottom =",
+            "        crop ? std::min(visible_y + int32_t(visible_height), output_bottom) : output_bottom;"
+          ]
+        },
+        {
+          "index": 1216,
+          "remove": 1,
+          "insert": [
+            "    uint32_t letterbox_mid_top =",
+            "        std::min(uint32_t(std::max(clip_y, int32_t(0))), host_rt_height);"
+          ]
+        },
+        {
+          "index": 1227,
+          "remove": 1,
+          "insert": [
+            "    uint32_t letterbox_mid_bottom =",
+            "        std::max(std::min(uint32_t(std::max(clip_bottom, int32_t(0))), host_rt_height),",
+            "                 letterbox_mid_top);"
+          ]
+        },
+        {
+          "index": 1229,
+          "remove": 0,
+          "insert": [
+            "    const uint32_t letterbox_left = std::min(uint32_t(std::max(clip_x, int32_t(0))), host_rt_width);",
+            "    const uint32_t letterbox_right =",
+            "        std::max(std::min(uint32_t(std::max(clip_right, int32_t(0))), host_rt_width),",
+            "                 letterbox_left);"
+          ]
+        },
+        {
+          "index": 1230,
+          "remove": 1,
+          "insert": [
+            "    if (letterbox_left) {"
+          ]
+        },
+        {
+          "index": 1236,
+          "remove": 1,
+          "insert": [
+            "      letterbox_clear_rectangle_left.width = letterbox_left;"
+          ]
+        },
+        {
+          "index": 1240,
+          "remove": 1,
+          "insert": [
+            "    if (letterbox_right < host_rt_width) {"
+          ]
+        },
+        {
+          "index": 1244,
+          "remove": 1,
+          "insert": [
+            "      letterbox_clear_rectangle_right.x = letterbox_right;"
+          ]
+        },
+        {
+          "index": 1246,
+          "remove": 1,
+          "insert": [
+            "      letterbox_clear_rectangle_right.width = host_rt_width - letterbox_right;"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "include/rex/ui/presenter.h",
+      "rawSha256": "7F053B9EED03291CED11BE4296C6F91B68E84BC097B73E78E61AAA6090D70F20",
+      "patchedSha256": "D541B331F9C4F6A18B13C5C52F9536531BFFA32FAF8B270F2856B4DB6F3F255B",
+      "edits": [
+        {
+          "index": 35,
+          "remove": 0,
+          "insert": [
+            "",
+            "// The spatial CAS and FSR 1 guest output effects use shader bytecode that is",
+            "// already in this repository (ui/shaders/bytecode), so they need no FidelityFX",
+            "// SDK download. Enable them in every build so the effect can be chosen while",
+            "// the game runs. This lives in the public header so every module sees the same",
+            "// GuestOutputPaintConfig layout. The temporal FSR 2/3 runtime stays behind",
+            "// REX_HAS_FIDELITYFX_RUNTIME.",
+            "#ifndef REX_HAS_FIDELITYFX_SDK",
+            "#define REX_HAS_FIDELITYFX_SDK 1",
+            "#endif"
+          ]
+        },
+        {
+          "index": 369,
+          "remove": 0,
+          "insert": [
+            "  // Rebuilds the paint configuration from the present_* settings, so a",
+            "  // changed effect, sharpness or dither setting applies without a restart.",
+            "  void ReloadGuestOutputPaintConfigFromUIThread();"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/ui/d3d12/d3d12_presenter.cpp",
+      "rawSha256": "1763E91F87470754C3943E0E2443A59FA8848F816EE8F4937D08C0D3174DD502",
+      "patchedSha256": "F1004E89DC6B944FAE4E6AC2523C28B8F25E24F2823DE7ED685A45924C8CC592",
+      "edits": [
+        {
+          "index": 1157,
+          "remove": 0,
+          "insert": [
+            "  // BBR: the in-game VSync setting also decides host tearing. With VSync on,",
+            "  // a flip-model Present(0) without ALLOW_TEARING shows the newest frame at the",
+            "  // next display refresh and drops older ones, so there is no tearing and no",
+            "  // blocking or added queue depth. VSync off keeps tearing/VRR as before.",
+            "  const std::string bbr_vsync = rex::cvar::GetFlagByName(\"vsync\");",
+            "  const bool bbr_host_vsync = bbr_vsync == \"true\" || bbr_vsync == \"1\";"
+          ]
+        },
+        {
+          "index": 1158,
+          "remove": 2,
+          "insert": [
+            "      0, DXGI_PRESENT_RESTART | ((paint_context_.swap_chain_allows_tearing && !bbr_host_vsync)",
+            "                                     ? DXGI_PRESENT_ALLOW_TEARING",
+            "                                     : 0));"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/kernel/xboxkrnl/xboxkrnl_rtl.cpp",
+      "rawSha256": "5B4B547F56A05F14B7DF8C807F89908A399131294AF217DFFC9CCA158C37AF1B",
+      "patchedSha256": "36FC249576612EBD420285A16A030623A46134A0274991F69A67765EE000C2CA",
+      "edits": [
+        {
+          "index": 32,
+          "remove": 0,
+          "insert": [
+            "",
+            "#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)",
+            "#include <immintrin.h>",
+            "#endif"
+          ]
+        },
+        {
+          "index": 378,
+          "remove": 0,
+          "insert": [
+            "// BBR: CPU hint inside the critical-section spin loop. It lowers power and",
+            "// memory-bus traffic while spinning and gives a hyper-threaded sibling (often",
+            "// the thread that holds the lock) more of the core.",
+            "static inline void SpinPause() {",
+            "#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)",
+            "  _mm_pause();",
+            "#elif defined(__aarch64__) || defined(_M_ARM64)",
+            "  __asm__ __volatile__(\"yield\");",
+            "#endif",
+            "}",
+            ""
+          ]
+        },
+        {
+          "index": 397,
+          "remove": 0,
+          "insert": [
+            "    SpinPause();"
           ]
         }
       ]

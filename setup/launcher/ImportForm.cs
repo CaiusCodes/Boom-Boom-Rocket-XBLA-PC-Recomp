@@ -15,6 +15,9 @@ namespace Bbr.Setup {
         readonly PortableGame game;
         readonly bool manage;
         readonly bool dlcOnly;
+        // Run Setup from the game's Settings: the first-launch window for an
+        // installed game, so the package can be re-imported and Extras chosen.
+        readonly bool rerun;
         readonly string initialInput;
         readonly Label status=new Label();
         readonly ImportProgress progress=new ImportProgress();
@@ -26,8 +29,8 @@ namespace Bbr.Setup {
         string pendingDlc;
         CancellationTokenSource cancellation;
         bool busy,closeRequested,choiceDlc;
-        internal ImportForm(PortableGame game,bool manage,string input,bool dlcOnly=false) {
-            this.game=game;this.manage=manage;this.dlcOnly=dlcOnly;initialInput=input;
+        internal ImportForm(PortableGame game,bool manage,string input,bool dlcOnly=false,bool rerun=false) {
+            this.game=game;this.manage=manage;this.dlcOnly=dlcOnly;this.rerun=rerun;initialInput=input;
             SuspendLayout();AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
             Text=dlcOnly?"Boom Boom Rocket — Import DLC":manage?"Boom Boom Rocket — Game Files":"Boom Boom Rocket";
             Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(9,15,23);ForeColor=Color.White;
@@ -37,7 +40,7 @@ namespace Bbr.Setup {
             AddLabel("01",88,176,60,42,24,LauncherTheme.Cyan);
             AddLabel(dlcOnly?"Boom Boom Rock Pack DLC":manage?"Original game assets":"Your original game package",167,176,727,30,12,Color.White,true);
             AddLabel(dlcOnly?"Choose your legally obtained Rock Pack package to add the extra songs.":"Choose your legally obtained Xbox 360 package. Your original files stay untouched.",167,214,727,24,10,LauncherTheme.Muted);
-            AddButton(file,dlcOnly?"Browse DLC package":manage?"Repair / re-import":"Browse package",167,250,280);file.Click+=async(s,e)=>await Browse(dlcOnly);
+            AddButton(file,dlcOnly?"Browse DLC package":manage?"Repair / re-import":rerun?"Re-import package":"Browse package",167,250,280);file.Click+=async(s,e)=>await Browse(dlcOnly);
             AddButton(dlc,"Browse DLC (optional)",167,404,280);dlc.Visible=!dlcOnly;dlc.Click+=async(s,e)=>await Browse(true);
             AddButton(skipDlc,"Skip DLC",465,404,140);skipDlc.Visible=false;skipDlc.Click+=(s,e)=>{pendingDlc=null;selectedDlc.Text="";skipDlc.Visible=false;status.Text=game.Ready()?"DLC skipped. Click Play when you're ready.":"DLC skipped. Choose your game package to start.";SetBusy(false);};
             AddLabel("02",88,316,60,42,24,LauncherTheme.Cyan);
@@ -63,7 +66,7 @@ namespace Bbr.Setup {
         void AddLabel(string text,int x,int y,int width,int height,float size,Color color,bool bold=false){Controls.Add(new Label{Text=text,Location=new Point(x,y),Size=new Size(width,height),BackColor=Color.Transparent,ForeColor=color,Font=new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular)});}
         void AddButton(Button button,string text,int x,int y,int width) {button.Text=text;button.Location=new Point(x,y);button.Size=new Size(width,44);button.FlatStyle=FlatStyle.Flat;button.ForeColor=Color.FromArgb(42,219,255);Controls.Add(button);}
         void AddExtra(CheckBox box,string text,int x){box.Text=text;box.Location=new Point(x,510);box.Size=new Size(255,30);box.BackColor=Color.Transparent;box.ForeColor=LauncherTheme.Muted;box.Cursor=Cursors.Hand;Controls.Add(box);}
-        void SetBusy(bool value) {busy=value;bool ready=game.Ready();file.Enabled=!value&&(manage||!ready);choices.Enabled=dlc.Enabled=skipDlc.Enabled=fullscreen.Enabled=desktopShortcut.Enabled=!value;play.Enabled=!value&&pendingDlc==null&&ready;cancel.Text=value?"Cancel":"Close";}
+        void SetBusy(bool value) {busy=value;bool ready=game.Ready();file.Enabled=!value&&(manage||rerun||!ready);choices.Enabled=dlc.Enabled=skipDlc.Enabled=fullscreen.Enabled=desktopShortcut.Enabled=!value;play.Enabled=!value&&pendingDlc==null&&ready;cancel.Text=value?"Cancel":"Close";}
         void Report(int value,string text) {if(IsDisposed)return;BeginInvoke(new Action(()=>{progress.Value=Math.Max(0,Math.Min(100,value));status.Text=text;}));}
         async Task Run(Action<CancellationToken> operation,bool launch) {
             if(busy)return;cancellation=new CancellationTokenSource();SetBusy(true);
@@ -75,7 +78,7 @@ namespace Bbr.Setup {
         async Task Initialize() {
             await Run(token=>game.Prepare(Report,token),false);
             if(IsDisposed||closeRequested)return;
-            if(!manage&&game.Ready()){status.Text="Game ready. Add optional DLC, or click Play to start.";return;}
+            if(!manage&&game.Ready()){status.Text=rerun?"Game ready. Re-import your package, add DLC or choose Extras, or click Play. Saves and settings are kept.":"Game ready. Add optional DLC, or click Play to start.";return;}
             if(initialInput!=null){await SelectInput(initialInput,dlcOnly,true);return;}
             if(!manage)await Find(game.Root,false,false);
             else status.Text=dlcOnly?"Choose your Boom Boom Rock Pack DLC package. Import starts as soon as you select it.":"Import optional DLC, or repair assets. Saves and settings are preserved.";
@@ -109,7 +112,7 @@ namespace Bbr.Setup {
             status.Text=found.Count>1?"Multiple compatible packages found. Click the one to import.":addon?"No compatible Rock Pack DLC found. Browse for a DLC package or drop another folder.":"Choose your original package to start. DLC is optional and can be added later.";
         }
         async Task Import(string path,bool addon) {
-            if(!addon&&!manage&&game.Ready()){status.Text="Game package already imported. Add optional DLC, or click Play.";return;}
+            if(!addon&&!manage&&!rerun&&game.Ready()){status.Text="Game package already imported. Add optional DLC, or click Play.";return;}
             if(addon&&!game.Ready()) {
                 bool valid=false;
                 await Run(token=>{token.ThrowIfCancellationRequested();PortableGame.ValidatePackage(path,true);valid=true;},false);

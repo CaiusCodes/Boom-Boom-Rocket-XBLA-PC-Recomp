@@ -23,6 +23,13 @@ $licenses=[ordered]@{
  'LICENSE-aes128.txt'=(Join-Path $SdkDirectory 'thirdparty/aes_128/LICENSE')
  'LICENSE-CLI11.txt'=(Join-Path $SdkDirectory 'thirdparty/cli11/LICENSE')
  'LICENSE-inja.txt'=(Join-Path $SdkDirectory 'thirdparty/inja/LICENSE')
+ # Vulkan backend (compiled into rexgpu-xenos.dll).
+ 'LICENSE-volk.txt'=(Join-Path $SdkDirectory 'thirdparty/volk/LICENSE.md')
+ 'LICENSE-Vulkan-Headers.txt'=(Join-Path $SdkDirectory 'thirdparty/vulkan-headers/LICENSE.md')
+ 'LICENSE-VulkanMemoryAllocator.txt'=(Join-Path $SdkDirectory 'thirdparty/vulkan-memory-allocator/LICENSE.txt')
+ 'LICENSE-SPIRV-Headers.txt'=(Join-Path $SdkDirectory 'thirdparty/spirv-headers/LICENSE')
+ 'LICENSE-SPIRV-Tools.txt'=(Join-Path $SdkDirectory 'thirdparty/spirv-tools/LICENSE')
+ 'LICENSE-glslang.txt'=(Join-Path $SdkDirectory 'thirdparty/glslang/LICENSE.txt')
 }
 foreach($name in $licenses.Keys){Copy-Item -LiteralPath $licenses[$name] -Destination (Join-Path $destination $name)}
 $renderdoc=Get-Content -LiteralPath (Join-Path $SdkDirectory 'thirdparty/renderdoc/renderdoc_app.h') -Raw

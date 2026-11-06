@@ -12,7 +12,7 @@ $InstallDirectory=[IO.Path]::GetFullPath($InstallDirectory)
 $sourceMap=$SdkDirectory.Replace('\','/')
 $buildMap=$BuildDirectory.Replace('\','/')
 $flags="-march=x86-64-v3 -ffile-prefix-map=$sourceMap/=rexglue-sdk/ -ffile-prefix-map=$buildMap/=sdk-build/"
-& cmake -S $SdkDirectory -B $BuildDirectory -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_INSTALL_PREFIX=$InstallDirectory" -DREXGLUE_USE_D3D12=ON -DREXGLUE_USE_VULKAN=OFF -DREXGLUE_BUILD_TESTS=OFF
+& cmake -S $SdkDirectory -B $BuildDirectory -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_INSTALL_PREFIX=$InstallDirectory" -DREXGLUE_USE_D3D12=ON -DREXGLUE_USE_VULKAN=ON -DREXGLUE_BUILD_TESTS=OFF
 if($LASTEXITCODE -ne 0){throw 'SDK configure failed'}
 & cmake --build $BuildDirectory --parallel $Jobs
 if($LASTEXITCODE -ne 0){throw 'SDK build failed'}

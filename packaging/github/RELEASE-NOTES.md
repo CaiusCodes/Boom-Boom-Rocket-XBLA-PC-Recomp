@@ -1,29 +1,26 @@
-# Boom Boom Rocket XBLA PC Recomp v0.9.1
+# Boom Boom Rocket XBLA PC Recomp v0.9
 
-## Portable launcher update — 12 October 2026
+## Changes since v0.9.1 — November 2026
 
-The existing v0.9.1 tag and downloads have been refreshed for this build.
-
-- One user-facing executable: **Boom Boom Rocket.exe**. No separate setup EXE.
-- Select your legally obtained original Xbox 360 game package, or drag a package
-  or its folder into the import window. A single compatible package beside the
-  launcher is detected automatically; multiple matches require a choice.
-- Import the optional **Boom Boom Rock Pack DLC** before or after the base game,
-  then click **Play**. First setup stays open; later launches go straight into
-  the game without requiring the original package again.
-- Refined original-project neon interface, with wider buttons, improved spacing
-  and no First Launch heading. Browse Package is disabled after successful import.
-- Optional Extras: start in fullscreen and create a desktop shortcut. Both default
-  off and apply on Play. Existing shortcuts are never overwritten.
-- Main-menu **Download Content** opens the same launcher's DLC importer when the
-  pack is absent. Its description reads **Select to install your Boom Boom Rock
-  Pack DLC.** Once present, it reads **Boom Boom Rock Pack DLC is already installed.**
-- No Manage Game Files entry in Help & Options. To repair/re-import, close the game
-  and run `"Boom Boom Rocket.exe" --manage`.
-- Interrupted imports use staging, locking and journaled rollback. Original
-  packages are never modified or automatically deleted.
-- Ordinary EXE/DLL packaging replaces the embedded executable archive. No packer,
-  obfuscation, administrator privileges or system-wide installation.
+- New **Help & Options > Graphics** page with every display option as a row,
+  all applied while the game runs:
+  - **Render Scale** 1x / 2x / 3x (1x by default, the lightest setting).
+  - **Upscaling** Bilinear, **FSR 1** or **CAS** sharpening.
+  - **Anti-Aliasing** Off, FXAA or FXAA High.
+  - **Texture Filter** game default or anisotropic 2x to 16x.
+  - **Aspect Ratio** 16:9 (default) or **4:3** (centre of the picture,
+    pillarboxed), switching live.
+  - Display Mode, Resolution, VSync, Show FPS and Reset Display Settings.
+- **VSync without tearing**: with VSync on, fullscreen no longer tears.
+- **Run Setup** in Help & Options > Settings reopens the setup window
+  (re-import the game package, add DLC, choose Extras) and Play returns to the
+  game. Saves and settings are kept.
+- **Vulkan support**: the graphics plugin now contains Direct3D 12 and Vulkan.
+  Direct3D 12 stays the default; PCs without a Direct3D 12 GPU use Vulkan
+  automatically.
+- **Older CPU check**: on a processor without AVX2 the launcher now says so
+  clearly instead of the game silently not opening.
+- Low-end friendly defaults out of the box (1x render scale, bilinear, no AA).
 
 ## Install / update
 
@@ -67,24 +64,24 @@ rather than silently overwritten.
 
 ## Validation and limitations
 
-- Build succeeded and 89 launcher/import checks passed, including game-first DLC
-  import, explicit Play gating, disabled Browse Package, opt-in fullscreen,
-  shortcut target/collision protection, migration, cancellation and crash recovery.
-- The game and DLC import/handoff were locally launched; wider new-machine,
-  real-controller hot-plug and long multiplayer testing remain recommended.
+- 244 automated input/settings checks passed, including graphics API choice,
+  aspect ratio, Graphics page rows, Run Setup row and PC string IDs. Fresh
+  regeneration was verified against the recorded patched hashes.
+- Launched locally on Windows 11 with both Direct3D 12 (automatic) and forced
+  Vulkan (RTX 4070 Ti): no errors; Vulkan uses a no-tearing present mode with
+  VSync on. The Graphics page, 4:3 and Run Setup were tested in game on D3D12.
+- Vulkan is a fallback for PCs without a Direct3D 12 GPU. It has had less
+  in-game testing than Direct3D 12; please report any Vulkan-only problems.
+- The game needs an AVX2 (x86-64-v3) CPU. Older CPUs now get a clear message.
 - Packages are validated against the supported executable revision, not Title ID
   alone. Other executable revisions require compatibility testing.
-- Executables remain unsigned. Antivirus false positives cannot be ruled out;
-  do not disable Windows security.
-- Developer warning: fresh ReXGlue code generation exited unexpectedly during
-  the latest local check. Updated deterministic hooks passed replay against
-  previously verified raw generator output; a new full generation was not
-  confirmed on this machine. Generated translated game source is not committed.
+- Executables remain unsigned, with no packer, self-extraction or administrator
+  rights. SmartScreen may warn on a new download; do not disable Windows security.
 
 ## Downloads
 
-- `Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.1.zip` — portable tool, without game data.
-- `Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.1-Dependency-Source.zip` — matching SDK and
+- `Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.zip` — portable tool, without game data.
+- `Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9-Dependency-Source.zip` — matching SDK and
   library source/licences. This is for developers and licence compliance, not play.
 - GitHub's tagged source archive contains the project integration, tooling and
   deterministic patches; no separate project Source.zip is needed.
@@ -94,6 +91,6 @@ Immutable supplied-file SHA-256 checksums are inside resources/SHA256SUMS.txt.
 ### Download SHA-256
 
 ```text
-BBBC2DE86A3F4A36F67D8991A951067D5E669525E28AE8FFC1E03215DFAEBE34  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.1.zip
-2E5BA81D8FE690A8C1F159F987819B68D3B276B132957F04606F8F6DDD23A194  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.1-Dependency-Source.zip
+E3E0F35AFE144FBDB0AB5C5CD1E3F9120200441BF802841A8A124A7E1712B1B5  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.zip
+F8159C8AAB6B204F88879E50F2891C0D8B377359AA09613EC18CA909EC5E990A  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9-Dependency-Source.zip
 ```

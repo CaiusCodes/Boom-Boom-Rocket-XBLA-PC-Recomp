@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$BuildPreset = 'win-amd64-release',
-    [string]$Version = '0.9.1'
+    [string]$Version = '0.9'
 )
 
 $ErrorActionPreference = 'Stop'

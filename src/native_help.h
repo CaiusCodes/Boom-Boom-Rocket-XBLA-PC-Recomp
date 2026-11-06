@@ -40,6 +40,7 @@ function Init()
     {text=UIText.IDS_PC_KEYBOARD_CONTROLS, value=5},
     {text=UIText.IDS_PC_TIMING_CALIBRATION, value=6},
     {text=UIText.IDS_OPTIONS, value=3},
+    {text=UIText.IDS_PCGRAPH, value=7},
     {text=UIText.IDS_CREDITS, value=4}
   }, UIEnums.Justify.JUSTIFY_RIGHT, UIText.IDS_HELP_N_OPTIONS)
   RestoreMenuSelection(GUI.menu_ID)
@@ -63,6 +64,11 @@ function Message(message, pad, data)
     elseif selection == 3 then
       UIGlobals.options_pad = pad
       destination = "Options\\Options.lua"
+    elseif selection == 7 then
+      -- Graphics: the Settings script showing only the display rows
+      -- (redirected by the host; see src/graphics_options.h).
+      UIGlobals.options_pad = pad
+      destination = "Options\\Graphics.lua"
     elseif selection == 4 then destination = "Options\\Credits.lua" end
     if destination ~= nil then
       GUI.finished = 1

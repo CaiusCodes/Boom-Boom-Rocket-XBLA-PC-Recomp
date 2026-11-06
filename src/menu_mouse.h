@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string_view>
+#include "aspect_ratio.h"
 
 namespace bbr {
 // Popup scripts use a separate native object list; the underlying screen and
@@ -28,13 +29,15 @@ struct SpinnerClickCycle {
 };
 struct MenuPoint { float x=0,y=0; bool valid=false; };
 // MouseEvent coordinates and client dimensions are both physical pixels.
-// The guest draws a centred 640x480 UI inside its 16:9 output viewport.
-inline MenuPoint ToMenuPoint(float x,float y,float width,float height) {
-  if(width<=0 || height<=0) return {};
-  const float scale=std::min(width/1280.f,height/720.f);
-  const float left=(width-1280.f*scale)*.5f,top=(height-720.f*scale)*.5f;
-  if(x<left || y<top || x>=width-left || y>=height-top) return {};
-  return {(x-width*.5f)/(1.5f*scale)+320.f,(y-top)/(1.5f*scale),true};
+// The guest draws a centred 640x480 UI spanning the full height of its output.
+// visible_aspect is the shape of the picture on screen: 16:9 normally, 4:3 for
+// the cropped/native 4:3 modes. The UI is centred and height-scaled in each.
+inline MenuPoint ToMenuPoint(float x,float y,float width,float height,float visible_aspect=16.f/9.f) {
+  const ContentBox box=FitContent(width,height,visible_aspect);
+  if(box.width<=0 || box.height<=0) return {};
+  const float scale=box.height/720.f;
+  if(x<box.left || y<box.top || x>=box.left+box.width || y>=box.top+box.height) return {};
+  return {(x-width*.5f)/(1.5f*scale)+320.f,(y-box.top)/(1.5f*scale),true};
 }
 struct MenuMouseEvent { MenuPoint point; bool dirty=false,click=false; };
 inline std::atomic<bool> mouse_menu_active{false};

@@ -1,4 +1,4 @@
-BOOM BOOM ROCKET XBLA PC RECOMP - v0.9.1
+BOOM BOOM ROCKET XBLA PC RECOMP - v0.9
 =======================================
 
 You need your own legally obtained original Boom Boom Rocket XBLA package.
@@ -19,6 +19,30 @@ Browse Package is greyed out after a successful import. Optional Extras:
 - Create desktop shortcut: points to the root launcher. Recreate it if you move
   the game folder. Existing shortcuts are not overwritten.
 Both Extras are off by default and are applied when you click Play.
+
+GRAPHICS
+--------
+The game starts with settings for low-end PCs: a 1280x720 window, 1x render
+scale and no extra effects. Raise them in Help & Options > Graphics, which
+also has Display Mode, Resolution, VSync and Show FPS:
+  Render Scale    1x, 2x or 3x the original 1280x720, or Auto (follow
+                  Resolution). Higher is much sharper and much heavier.
+  Upscaling       Bilinear, FSR 1 (AMD upscale and sharpen) or CAS (AMD
+                  sharpen).
+  Anti-Aliasing   Off, FXAA or FXAA High.
+  Texture Filter  Default (the game's own) or anisotropic 2x to 16x.
+  Aspect Ratio    16:9 or 4:3 (see below).
+Every change applies immediately. Reset Display Settings restores all of
+these defaults. No keyboard shortcut opens a menu.
+
+ASPECT RATIO
+------------
+Choose it in Help & Options > Graphics; 16:9 and 4:3 switch at once. 4:3
+shows the centre of the 16:9 picture, which keeps all menus. It is stored in
+resources/boom_boom_rocket.toml as:
+  bbr_aspect_ratio = "4:3"      (16:9 default)
+The width follows the chosen shape at the resolution picked in Graphics.
+The game has no ultrawide support, so wider shapes are not offered.
 
 EVERY SUBSEQUENT LAUNCH
 ----------------------
@@ -47,9 +71,11 @@ Alternatively, select Download Content on the main menu to import the optional R
 It closes the game before importing and returns to play afterwards. When the
 pack is present, the side description says Boom Boom Rock Pack DLC is already installed.
 Choose Browse DLC package to import your Boom Boom Rock Pack package.
-To repair/re-import game assets, close the game and run
-"Boom Boom Rocket.exe" --manage from a terminal. Saves and display settings are
-preserved. DLC never blocks first launch.
+To run setup again (re-import game assets, add DLC or choose Extras), select
+Run Setup in Help & Options > Settings. It closes the game and opens the setup
+window; click Play to return. Saves and display settings are preserved.
+"Boom Boom Rocket.exe" --manage from a terminal also still works.
+DLC never blocks first launch.
 
 Extract future updates over the same folder: resources/defaults.toml does not
 replace your resources/boom_boom_rocket.toml settings. Native code updates reuse
@@ -62,7 +88,8 @@ Conflicting save/config destinations are rejected instead of overwritten.
 
 REQUIREMENTS / LIMITATIONS
 -------------------------
-Windows 10/11 x64, AVX2-capable CPU, Direct3D 12 GPU and .NET Framework 4.8.
+Windows 10/11 x64, AVX2-capable CPU, a Direct3D 12 or Vulkan GPU (Vulkan is used
+automatically when no Direct3D 12 GPU is found) and .NET Framework 4.8.
 One tested original executable revision is supported; renamed/repacked containers
 are accepted if their executable matches. Unsupported revisions are rejected.
 Local multiplayer needs two Xbox-compatible controllers and remains experimental.

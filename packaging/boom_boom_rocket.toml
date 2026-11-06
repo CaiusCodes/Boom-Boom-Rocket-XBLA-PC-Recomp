@@ -1,6 +1,10 @@
 # Portable release defaults. Additional settings are saved here by the game.
+# Graphics start at the low-end settings: a 1280x720 window, 1x render scale,
+# bilinear scaling, no anti-aliasing and the game's own texture filtering.
+# Raise them in game under Help & Options > Graphics (Render Scale, Upscaling, Anti-Aliasing,
+# Texture Filter, Aspect Ratio).
 license_mask = 1
 fullscreen = false
 vsync = true
-bbr_runtime_shortcuts = false
-
+bbr_render_scale = 1
+anisotropic_override = -1

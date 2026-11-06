@@ -1,5 +1,6 @@
 #pragma once
 
+#include "aspect_ratio.h"
 #include "title_screen_state.h"
 #include <algorithm>
 #include <chrono>
@@ -41,9 +42,11 @@ class BbrTitleVersion final : public rex::ui::ImGuiDialog {
     bbr::overlay_captures_input.store(capture, std::memory_order_relaxed);
     if (!bbr::title_screen_active.load(std::memory_order_relaxed)) return;
     if (io.DisplaySize.x <= 0 || io.DisplaySize.y <= 0) return;
-    const float scale = std::min(io.DisplaySize.x / 1280.f, io.DisplaySize.y / 720.f);
-    const float left = (io.DisplaySize.x - 1280.f * scale) * .5f;
-    const float bottom = (io.DisplaySize.y + 720.f * scale) * .5f;
+    const bbr::ContentBox box = bbr::FitContent(
+        io.DisplaySize.x, io.DisplaySize.y, bbr::visible_aspect.load(std::memory_order_relaxed));
+    const float scale = box.height / 720.f;
+    const float left = box.left;
+    const float bottom = box.top + box.height;
     const ImVec2 position(left + 24.f * scale, bottom - 40.f * scale);
     auto* draw = ImGui::GetForegroundDrawList();
     auto* font = font_ ? font_ : ImGui::GetFont();

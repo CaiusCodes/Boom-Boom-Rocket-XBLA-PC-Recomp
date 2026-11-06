@@ -46,9 +46,11 @@ updates only that portable TOML setting through the existing journal, and a
 desktop shortcut uses Windows' built-in shortcut API to target the root launcher.
 Neither option runs unless selected; an existing shortcut is never overwritten.
 Skip DLC clears the queue. No folder-picker button is displayed; folder drops
-remain supported. Repair remains available by closing the
-game and running the launcher with `--manage`; there is no extra Help & Options
-entry. The importer refuses writes while its native runtime is active. Local
+remain supported. Help & Options > Settings > Run Setup starts the launcher
+with `--setup --wait-pid=...` and closes the game: the first-launch window
+opens for the installed game, with Re-import package enabled, DLC, Extras and
+Play. Repair also remains available by closing the game and running the
+launcher with `--manage`. The importer refuses writes while its native runtime is active. Local
 multiplayer and save layout are unchanged. The import windows reuse the original
 project-owned neon wordmark, firework and skyline drawing from the old setup.
 

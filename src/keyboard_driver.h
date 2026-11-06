@@ -95,13 +95,13 @@ class BbrKeyboardDriver final : public rex::input::InputDriver,
     if(!alternate_ && is_active() && attached_ && bbr::mouse_menu_active.load() &&
        !bbr::song_select_active.load())
       bbr::PublishMenuMouse(bbr::ToMenuPoint(float(e.x()),float(e.y()),
-        float(attached_->GetActualPhysicalWidth()),float(attached_->GetActualPhysicalHeight())),false);
+        float(attached_->GetActualPhysicalWidth()),float(attached_->GetActualPhysicalHeight()),bbr::visible_aspect.load(std::memory_order_relaxed)),false);
   }
   void OnMouseWheel(rex::ui::MouseEvent& e) override {
     if(!alternate_ && is_active() && attached_ && bbr::song_select_active.load() &&
        bbr::mouse_menu_active.load() &&
        bbr::ToMenuPoint(float(e.x()),float(e.y()),float(attached_->GetActualPhysicalWidth()),
-                        float(attached_->GetActualPhysicalHeight())).valid)
+                        float(attached_->GetActualPhysicalHeight()),bbr::visible_aspect.load(std::memory_order_relaxed)).valid)
       bbr::PublishMenuWheel(e.scroll_y());
   }
   void OnMouseDown(rex::ui::MouseEvent& e) override {
@@ -109,7 +109,7 @@ class BbrKeyboardDriver final : public rex::input::InputDriver,
     if(MouseKey(e)==1 && bbr::mouse_menu_active.load() &&
        !bbr::gameplay_screen_active.load()) {
       if(is_active() && attached_) bbr::PublishMenuMouse(bbr::ToMenuPoint(float(e.x()),float(e.y()),
-        float(attached_->GetActualPhysicalWidth()),float(attached_->GetActualPhysicalHeight())),true);
+        float(attached_->GetActualPhysicalWidth()),float(attached_->GetActualPhysicalHeight()),bbr::visible_aspect.load(std::memory_order_relaxed)),true);
       return; // Select the pointed row on the guest thread BEFORE confirming.
     }
     Set(MouseKey(e), true);

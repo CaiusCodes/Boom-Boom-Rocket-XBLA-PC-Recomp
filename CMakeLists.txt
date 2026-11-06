@@ -33,6 +33,22 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 
 include(generated/rexglue.cmake)
+
+# The pinned SDK (rexruntime.dll, the Xenos plugin) is already built with
+# -march=x86-64-v3, so the game already needs an AVX2/FMA/BMI2/MOVBE CPU. Build
+# the recompiled game code for the same CPU level. This turns every guest
+# fmadd/fmsub/fnmadd family instruction from a CRT fma() call into one FMA
+# instruction, fuses each big-endian load/store byte swap into MOVBE, and uses
+# LZCNT/RORX/SHLX for cntlzw/rlwinm. -ffp-contract=off keeps floating-point
+# results bit-identical to the previous build: only explicit std::fma is fused.
+set(BBR_HOST_ISA "x86-64-v3" CACHE STRING
+    "CPU level for recompiled game code; must not exceed the SDK's -march (empty = compiler default)")
+function(bbr_apply_host_isa target)
+    if(BBR_HOST_ISA AND CMAKE_CXX_COMPILER_ID MATCHES "Clang"
+       AND CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64")
+        target_compile_options(${target} PRIVATE "-march=${BBR_HOST_ISA}" -ffp-contract=off)
+    endif()
+endfunction()
 bbr_check_sdk_dependency_dirs()
 
 # Sources
@@ -70,11 +86,13 @@ else()
 endif()
 
 rexglue_setup_target(boom_boom_rocket GPU_PLUGINS xenos)
+bbr_apply_host_isa(boom_boom_rocket)
 
 # Explicit diagnostic target; never included in a portable payload.
 add_executable(bbr_input_tests EXCLUDE_FROM_ALL tests/keyboard_driver_test.cpp)
 target_include_directories(bbr_input_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(bbr_input_tests PRIVATE rex::runtime)
+target_compile_definitions(bbr_input_tests PRIVATE BBR_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_executable(bbr_profile_tests EXCLUDE_FROM_ALL tests/profile_welcome_test.cpp)
 target_include_directories(bbr_profile_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 add_executable(bbr_timing_tests EXCLUDE_FROM_ALL tests/timing_calibration_test.cpp)
@@ -86,6 +104,7 @@ add_executable(boom_boom_rocket_multiplayer_probe EXCLUDE_FROM_ALL WIN32 ${BOOMB
 target_include_directories(boom_boom_rocket_multiplayer_probe PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(boom_boom_rocket_multiplayer_probe PRIVATE BBR_MULTIPLAYER_TEST=1)
 rexglue_setup_target(boom_boom_rocket_multiplayer_probe GPU_PLUGINS xenos)
+bbr_apply_host_isa(boom_boom_rocket_multiplayer_probe)
 
 add_executable(bbr_multiplayer_tests EXCLUDE_FROM_ALL tests/local_multiplayer_test.cpp src/local_multiplayer.cpp)
 target_include_directories(bbr_multiplayer_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

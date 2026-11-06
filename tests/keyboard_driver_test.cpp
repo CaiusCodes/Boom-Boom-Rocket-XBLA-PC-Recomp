@@ -1,11 +1,18 @@
 #include "src/keyboard_driver.h"
 #include "src/runtime_shortcuts.h"
 #include "src/rocket_labels.h"
+#include "src/graphics_options.h"
+#include "src/graphics_backend.h"
 #include <rex/input/input_system.h>
 #include <iostream>
 #include <stdexcept>
 #include <fstream>
+#include <vector>
+#include <algorithm>
 using X_RESULT = rex::X_RESULT;
+#ifndef BBR_SOURCE_DIR
+#define BBR_SOURCE_DIR "."
+#endif
 
 void Check(bool ok, const char* name) {
   if (!ok) throw std::runtime_error(name);
@@ -112,6 +119,125 @@ int main() {
   auto ultrawide=bbr::ToMenuPoint(1720,720,3440,1440);
   Check(ultrawide.valid && ultrawide.x==320 && ultrawide.y==240,"ultrawide pillarbox maps UI centre");
   Check(!bbr::ToMenuPoint(20,720,3440,1440).valid,"pillarbox bars reject mouse hits");
+  auto cropped=bbr::ToMenuPoint(960,540,1920,1080,4.f/3.f);
+  Check(cropped.valid && cropped.x==320 && cropped.y==240,"4:3 crop maps UI centre");
+  Check(!bbr::ToMenuPoint(200,540,1920,1080,4.f/3.f).valid,"4:3 pillarbox bars reject mouse hits");
+  auto cropped_corner=bbr::ToMenuPoint(240,0,1920,1080,4.f/3.f);
+  Check(cropped_corner.valid && cropped_corner.x==0 && cropped_corner.y==0,"4:3 crop left edge is UI x=0");
+  auto window43=bbr::ToMenuPoint(720,540,1440,1080,4.f/3.f);
+  Check(window43.valid && window43.x==320 && window43.y==240,"4:3 window maps UI centre");
+  {
+    auto plan=bbr::PlanAspect(bbr::AspectRatio::k16x9,1080);
+    Check(plan.guest_width==1920 && plan.guest_height==1080 && plan.window_width==1920 &&
+          !plan.crop_x && !plan.crop_y,
+          "16:9 plan keeps the original video mode and presenter defaults");
+    plan=bbr::PlanAspect(bbr::AspectRatio::k4x3,1080);
+    Check(plan.guest_width==1920 && plan.guest_height==1080 && plan.window_width==1440 &&
+          plan.crop_x==4 && plan.crop_y==3,"4:3 keeps the 16:9 guest and crops on present");
+    plan=bbr::PlanAspect(bbr::AspectRatio::k16x9,4000);
+    Check(plan.guest_width<=4094 && plan.guest_height<=4094,"16:9 guest mode stays inside the 4095 limit");
+    Check(bbr::ParseAspectRatio("bogus")==bbr::AspectRatio::k16x9 &&
+          bbr::ParseAspectRatio("21:9")==bbr::AspectRatio::k16x9 &&
+          bbr::ParseAspectRatio("4:3")==bbr::AspectRatio::k4x3,"aspect setting parses with a 16:9 fallback");
+    Check(bbr::ChooseGpuBackend("auto",true)=="d3d12" && bbr::ChooseGpuBackend("auto",false)=="vulkan" &&
+          bbr::ChooseGpuBackend("bogus",false)=="vulkan" && bbr::ChooseGpuBackend("d3d12",false)=="d3d12" &&
+          bbr::ChooseGpuBackend("vulkan",true)=="vulkan","graphics API is D3D12, Vulkan without D3D12, or forced");
+  }
+  {
+    Check(bbr::EffectiveRenderScale(1,2)==1 && bbr::EffectiveRenderScale(3,1)==3,
+          "fixed render scale ignores the Resolution row");
+    Check(bbr::EffectiveRenderScale(0,2)==2 && bbr::EffectiveRenderScale(0,9)==3 &&
+          bbr::EffectiveRenderScale(0,0)==1,"auto render scale follows the row, clamped to 1-3");
+    Check(bbr::EffectiveRenderScale(7,2)==1 && bbr::EffectiveRenderScale(-4,2)==1,
+          "invalid render scale falls back to 1x");
+    Check(bbr::AutoRenderScaleForHeight(720)==1 && bbr::AutoRenderScaleForHeight(1080)==2 &&
+          bbr::AutoRenderScaleForHeight(1440)==2 && bbr::AutoRenderScaleForHeight(2160)==3,
+          "auto render scale matches the original Resolution rows");
+    const auto* scale_row=bbr::GraphicsRowFor(4);
+    const auto* upscale_row=bbr::GraphicsRowFor(5);
+    const auto* aa_row=bbr::GraphicsRowFor(6);
+    const auto* filter_row=bbr::GraphicsRowFor(7);
+    const auto* aspect_row=bbr::GraphicsRowFor(8);
+    Check(scale_row && upscale_row && aa_row && filter_row && aspect_row &&
+          !bbr::GraphicsRowFor(3) && !bbr::GraphicsRowFor(9),
+          "Settings rows 4-8 are the graphics rows; Show FPS and Reset are not");
+    Check(bbr::RunSetupRowY(206.f)==236.f && bbr::RunSetupRowY(0.f)==bbr::kRunSetupFallbackY &&
+          bbr::RunSetupRowY(-1000.f)==bbr::kRunSetupFallbackY,"Run Setup sits one row below Help");
+    Check(std::string(aspect_row->setting)=="bbr_aspect_ratio" && aspect_row->count==2,
+          "the Aspect Ratio row offers 16:9 and 4:3 only");
+    Check(bbr::ChoiceIndex(*aspect_row,"16:9")==0 && bbr::ChoiceIndex(*aspect_row,"4:3")==1 &&
+          bbr::ChoiceIndex(*aspect_row,"21:9")==0,"aspect choices fall back to 16:9");
+    Check(std::string(scale_row->setting)=="bbr_render_scale" &&
+          std::string(upscale_row->setting)=="present_effect" &&
+          std::string(aa_row->setting)=="swap_post_effect" &&
+          std::string(filter_row->setting)=="anisotropic_override",
+          "graphics rows drive the expected settings");
+    Check(bbr::ChoiceIndex(*upscale_row,"fsr")==1 && bbr::ChoiceIndex(*upscale_row,"cas")==2 &&
+          bbr::ChoiceIndex(*upscale_row,"fsr3")==0 &&
+          bbr::ChoiceIndex(*aa_row,"fxaa_extreme")==2,
+          "string choices map saved values, unknown values show the first entry");
+    Check(bbr::ChoiceIndex(*filter_row,"5")==4 && bbr::ChoiceIndex(*filter_row,"-1")==0 &&
+          bbr::ChoiceIndex(*filter_row,"1")==0 && bbr::ChoiceIndex(*scale_row,"2")==1 &&
+          bbr::ChoiceIndex(*scale_row,"0")==3 && bbr::ChoiceIndex(*scale_row,"03")==2,
+          "numeric choices compare by value, unlisted values show the first entry");
+    bool choices_fit=true, first_choice_is_default=true;
+    for(const auto& row:bbr::kGraphicsRows) {
+      choices_fit &= row.count>=2 && row.count<=row.choices.size();
+      for(uint32_t i=0;i<row.count;++i) choices_fit &= row.choices[i].value && row.choices[i].text_id;
+      bool found=false;
+      for(const auto& setting:bbr::kGraphicsDefaults) {
+        if(std::string(setting.name)==row.setting) {
+          found=true;
+          first_choice_is_default &= bbr::ChoiceIndex(row,setting.value)==0;
+        }
+      }
+      first_choice_is_default &= found;
+    }
+    Check(choices_fit,"every graphics row has 2-5 labelled choices");
+    Check(first_choice_is_default,"each row's first choice is its low-end default");
+    {
+      // Labels are appended to the language files in PcStrings.txt order from 0x11D.
+      std::ifstream strings(std::string(BBR_SOURCE_DIR)+"/setup/PcStrings.txt");
+      std::vector<std::string> keys; std::string line;
+      while(std::getline(strings,line)) {
+        if(!line.empty() && line.back()=='\r') line.pop_back();
+        std::string key=line.substr(0,line.find('='));
+        while(!key.empty() && key.back()==' ') key.pop_back();
+        keys.push_back(key);
+      }
+      auto key_for=[&](uint32_t id){ return id>=0x11D && id-0x11D<keys.size() ? keys[id-0x11D] : std::string(); };
+      Check(key_for(bbr::text::kRenderScale)=="IDS_PC_RENDER_SCALE" &&
+            key_for(bbr::text::kUpscaling)=="IDS_PC_UPSCALING" &&
+            key_for(bbr::text::kAntiAliasing)=="IDS_PC_ANTI_ALIASING" &&
+            key_for(bbr::text::kTextureFilter)=="IDS_PC_TEXTURE_FILTER" &&
+            key_for(bbr::text::kFsr)=="IDS_PC_FSR" && key_for(bbr::text::k16x)=="IDS_PC_SCALE_16X" &&
+            key_for(bbr::text::kAspectRatio)=="IDS_PC_ASPECT_RATIO" &&
+            key_for(bbr::text::kAspect4x3)=="IDS_PC_ASPECT_4X3" &&
+            key_for(bbr::text::kRunSetup)=="IDS_PC_RUN_SETUP" &&
+            std::find(keys.begin(),keys.end(),std::string(bbr::kGraphicsTitleKey))!=keys.end(),
+            "graphics label IDs match their lines in PcStrings.txt");
+    }
+    {
+      std::string chunk="..IDS_OPTIONS..IDS_OPTION..IDS_OPTIONS";
+      std::vector<uint8_t> bytes(chunk.begin(),chunk.end());
+      Check(bbr::ReplaceSameLength(bytes,bbr::kSettingsTitleKey,bbr::kGraphicsTitleKey)==2 &&
+            std::string(bytes.begin(),bytes.end())=="..IDS_PCGRAPH..IDS_OPTION..IDS_PCGRAPH",
+            "Graphics page swaps only whole Settings title keys");
+    }
+    bool rows_ordered=true;
+    for(uint32_t row=1;row<bbr::kSettingsRowCount;++row) {
+      rows_ordered &= bbr::SettingsRowY(row)-bbr::SettingsRowY(row-1)>=24.f;
+    }
+    Check(rows_ordered && bbr::SettingsRowY(0)>=80.f &&
+          bbr::SettingsRowY(bbr::kSettingsRowCount-1)+26.f<=430.f,
+          "ten Graphics page rows stay apart and inside the 640x480 menu");
+    bool render_default=false, effect_default=false;
+    for(const auto& setting:bbr::kGraphicsDefaults) {
+      render_default |= std::string(setting.name)=="bbr_render_scale" && std::string(setting.value)=="1";
+      effect_default |= std::string(setting.name)=="present_effect" && std::string(setting.value)=="bilinear";
+    }
+    Check(render_default && effect_default,"low-end defaults use 1x and bilinear");
+  }
   bbr::PublishMenuMouse({10,20,true},true);
   bbr::PublishMenuMouse({11,21,true},false);
   auto mouse=bbr::TakeMenuMouse();
@@ -122,12 +248,9 @@ int main() {
     int invoked = 0;
     const auto bind_name = std::string("bbr_test_runtime_shortcut_") + shortcut;
     rex::ui::RegisterBind(bind_name, shortcut, "Test only", [&] { ++invoked; });
-    auto disabled = Key(static_cast<uint16_t>(rex::ui::ParseVirtualKey(shortcut)));
-    Check(!bbr::DispatchRuntimeShortcut(false, disabled) && invoked == 0,
-          "release gate blocks runtime shortcut callback");
-    auto enabled = Key(static_cast<uint16_t>(rex::ui::ParseVirtualKey(shortcut)));
-    Check(bbr::DispatchRuntimeShortcut(true, enabled) && invoked == 1,
-          "diagnostic switch restores runtime shortcut callback");
+    auto event = Key(static_cast<uint16_t>(rex::ui::ParseVirtualKey(shortcut)));
+    Check(!bbr::DispatchRuntimeShortcut(event) && invoked == 0,
+          "runtime overlay shortcut never reaches its callback");
     rex::ui::UnregisterBind(bind_name);
   }
   bbr::KeyboardState state;

@@ -44,22 +44,44 @@ double BBR_AdjustJudgementTime(double seconds) {
   return bbr::timing_calibration.Adjust(seconds);
 }
 void BBR_ClearCustomMenuState(const char* name);
+// Settings > Reset Display Settings: the low-end defaults, including the
+// graphics rows (windowed 1280x720, 1x render scale, no extra effects).
 void BBR_ResetDisplaySettings() {
+  BoomBoomRocketApp::SetGraphicsDefaults();
   BoomBoomRocketApp::SetPcFullscreen(false);
   BoomBoomRocketApp::SetPcResolution(1280,720,1);
   BoomBoomRocketApp::SetPcVSync(true);
   BoomBoomRocketApp::SetPcShowFps(false);
 }
 
-REXCVAR_DEFINE_BOOL(bbr_runtime_shortcuts, false, "BBR/Diagnostics",
-                   "Enable ReXGlue overlay/console shortcuts for troubleshooting")
+REXCVAR_DEFINE_STRING(bbr_aspect_ratio, "16:9", "BBR/Display",
+                      "Picture shape: 16:9, or 4:3 (the centre of the 16:9 picture)")
+    .allowed({"16:9", "4:3"})
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_STRING(bbr_gpu_backend, "auto", "BBR/Display",
+                      "Graphics API: auto (D3D12, or Vulkan when no D3D12 GPU is found), d3d12 "
+                      "or vulkan")
+    .allowed({"auto", "d3d12", "vulkan"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
+REXCVAR_DEFINE_INT32(bbr_render_scale, bbr::kRenderScaleDefault, "BBR/Display",
+                     "Render scale: 0 follows the Resolution setting (720p 1x, 1080p/1440p 2x, "
+                     "4K 3x); 1, 2 or 3 renders at that multiple of 1280x720")
+    .range(0, bbr::kRenderScaleMax);
+
+// Set while the Graphics page loads the Settings script, so its title key is
+// swapped (see BBR_PatchUiScriptChunk). Guest UI thread only.
+static bool g_bbr_graphics_title_patch = false;
+static uint32_t g_bbr_graphics_title_replaced = 0;
 
 uint32_t BBR_BeginUiScript(const char* name, uint8_t* base) {
   auto& reader = bbr::profile_welcome_reader;
   reader.active = false;
   bbr::native_help_reader.End();
   BBR_ClearCustomMenuState(name);
+  g_bbr_graphics_title_patch = name && std::string_view(name) == bbr::kGraphicsScreenScript;
+  g_bbr_graphics_title_replaced = 0;
   if (!name) return 0;
   if (std::string_view(name) == "Main\\FirstTimePlay.lua") {
     bbr::native_help_reader.BeginFirstTimePlay(name, {base+0x822FE935u,2818});
@@ -79,6 +101,7 @@ uint32_t BBR_BeginUiScript(const char* name, uint8_t* base) {
 }
 
 void BBR_OpenDlcImporter() { BoomBoomRocketApp::OpenDlcImporter(); }
+void BBR_RunSetup() { BoomBoomRocketApp::OpenSetup(); }
 
 bool BBR_ReadNativeHelp(uint8_t* data, uint32_t& size) {
   return bbr::native_help_reader.Read({data,512},size);
@@ -86,9 +109,18 @@ bool BBR_ReadNativeHelp(uint8_t* data, uint32_t& size) {
 
 void BBR_PatchUiScriptChunk(uint8_t* data, uint32_t size) {
   bbr::profile_welcome_reader.Patch({data, size});
+  if (g_bbr_graphics_title_patch) {
+    g_bbr_graphics_title_replaced +=
+        bbr::ReplaceSameLength({data, size}, bbr::kSettingsTitleKey, bbr::kGraphicsTitleKey);
+  }
 }
 
 void BBR_EndUiScript() {
+  if (g_bbr_graphics_title_patch) {
+    REXLOG_CAT_INFO(rex::log::core(), "BBR: Graphics page title key replaced {} time(s)",
+                    g_bbr_graphics_title_replaced);
+  }
+  g_bbr_graphics_title_patch = false;
   bbr::profile_welcome_reader.active = false;
   bbr::native_help_reader.End();
 }
@@ -142,6 +174,28 @@ void BBR_SetPcResolution(
       width,
       height,
       scale);
+}
+
+// PC rows built by the generated hook (recomp.2): 0-9 on the Graphics page
+// (see graphics_options.h for 4-8), 10 (Run Setup) on the Settings page.
+float BBR_SettingsRowY(uint32_t row) { return bbr::SettingsRowY(row); }
+float BBR_RunSetupRowY(float help_y) { return bbr::RunSetupRowY(help_y); }
+uint32_t BBR_PcRowTitle(uint32_t row) {
+  if (row == 10) return bbr::text::kRunSetup;
+  const auto* graphics = bbr::GraphicsRowFor(row);
+  return graphics ? graphics->title_id : 1;  // IDS_NOWT
+}
+uint32_t BBR_PcRowChoiceCount(uint32_t row) {
+  const auto* graphics = bbr::GraphicsRowFor(row);
+  return graphics ? graphics->count : 0;
+}
+uint32_t BBR_PcRowChoiceText(uint32_t row, uint32_t choice) {
+  const auto* graphics = bbr::GraphicsRowFor(row);
+  return graphics && choice < graphics->count ? graphics->choices[choice].text_id : 1;
+}
+uint32_t BBR_PcRowChoice(uint32_t row) { return BoomBoomRocketApp::GetPcGraphicsChoice(row); }
+void BBR_SetPcRowChoice(uint32_t row, uint32_t choice) {
+  BoomBoomRocketApp::SetPcGraphicsChoice(row, choice);
 }
 
 REX_DEFINE_APP(boom_boom_rocket, BoomBoomRocketApp::Create)

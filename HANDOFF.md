@@ -1,6 +1,6 @@
 # Boom Boom Rocket XBLA PC Recomp — developer handoff
 
-Last reviewed: 3 November 2026. Project version: **0.9.1**.
+Last reviewed: 6 November 2026. Project version: **0.9**.
 Repository: <https://github.com/CaiusCodes/Boom-Boom-Rocket-XBLA-PC-Recomp>.
 Default branch: **main**. This is the current handoff for Claude or another
 developer; older local `HANDOVER.md`/investigation notes describe obsolete builds.
@@ -28,13 +28,16 @@ The explicit Play gate replaced immediate launch because immediate launch
 prevented users choosing optional DLC. Browse Package is disabled after import.
 Fullscreen and desktop shortcut extras are unchecked by default. The current
 layout has no separate Setup application, no mandatory Game folder, and no
-"First Launch" heading. Repair is available through `--manage`.
+"First Launch" heading. Settings > Run Setup reopens the first-launch window
+(`--setup`); repair is also available through `--manage`.
 
 **Release distinction:** the protected `v0.9.1` tag still points to older commit
 `43912ba7699b6f7facafb01717dac2b687e8befc`. A prior tag update was rejected by
 GitHub (GH013); the public release downloads were left unchanged. Thus the old
 release is not a substitute for building current `main`. Do not force/change tag
 protection, bump versions or publish new downloads without the owner's decision.
+The owner chose **v0.9** (6 November 2026) as the name of the next release, a new
+tag beside the untouched `v0.9.1`; Windows version resources read 0.9.0.0.
 
 ### Verification record
 
@@ -43,6 +46,14 @@ hashes, including the four patched files. Earlier codegen attempts on this same
 machine exited with `0xC0000409`; that intermittent failure has no established
 root cause. Do not bypass hash checks or commit translated code as a workaround.
 The clean-checkout build/test results are recorded at the end of this document.
+
+**v0.9 (6 November 2026, this machine):** SDK rebuilt with D3D12 and Vulkan
+(`Build-Sdk.ps1`, Vulkan submodules fetched by `Get-Sdk.ps1`); fresh
+regeneration verified all 16 hashes (no `PENDING`); `bbr_input_tests` 244/244
+passed; `Make-Release.ps1 -Version 0.9` produced both ZIPs. Launch checks:
+D3D12 auto and forced Vulkan (RTX 4070 Ti) start without errors; Vulkan with
+VSync on creates a mailbox swap chain. The section 10 clean-checkout record
+below predates 0.9 and was not repeated.
 
 ## 2. Architecture and ownership
 
@@ -105,7 +116,7 @@ imported patches need upgrading. Existing label IDs must remain stable.
 | `setup/README.txt` | Current end-user README copied into portable builds |
 | `tools/` | SDK fetch/build, extraction, regeneration, patching, packaging and tests |
 | `patches/generated.json` | Hash-guarded changes to four of 16 generated files |
-| `patches/sdk.json` | Hash-guarded changes to 21 files of pinned upstream SDK |
+| `patches/sdk.json` | Hash-guarded changes to 26 files of pinned upstream SDK |
 | `generated/rexglue.cmake` | Required tracked build glue; despite its header, contains the project's regeneration target |
 | `generated/default/` | Ignored, reproducible translated game source; never commit |
 | `packaging/` | Runtime defaults, licence bundle, dependency-source instructions and prepared release notes |
@@ -147,7 +158,8 @@ Do not rename numbered storage directories. Back up the entire portable folder.
 
 ## 4. Clean Windows build, starting with only this repository
 
-Supported/tested target: Windows 10/11 x64, AVX2/x86-64-v3 CPU, D3D12 GPU.
+Supported/tested target: Windows 10/11 x64, AVX2/x86-64-v3 CPU, D3D12 GPU (Vulkan
+fallback, see section 7).
 Linux/ARM presets exist from the template but this port is Windows-specific and
 has not been validated on them. Do not promise cross-platform builds.
 
@@ -210,7 +222,8 @@ tomlplusplus, simde, xxHash, spdlog, fmt, snappy, utfcpp, ImGui, SDL3, Tracy,
 o1heap and inja. Unused nested example/test submodules are not fetched.
 
 `Build-Sdk.ps1` applies `patches/sdk.json` and builds Release with Clang,
-`-march=x86-64-v3`, D3D12 ON, Vulkan OFF and SDK tests OFF. Source path mappings
+`-march=x86-64-v3`, D3D12 ON, Vulkan ON (both backends in one `rexgpu-xenos.dll`)
+and SDK tests OFF. Source path mappings
 avoid embedding checkout paths in assert/file strings. Output goes to
 `out/sdk-build`, installed SDK to `out/sdk-install`. These paths are relative
 to each checkout; do not point this project at another port's modified SDK.
@@ -227,6 +240,13 @@ verifies the XEX, generates, applies patches, verifies all 16 hashes/output
 names, and only then copies canonical files into `generated/default/`.
 `Apply-SourcePatches.ps1` validates every file before writing; it is idempotent.
 Do not weaken hashes to hide a changed SDK, wrong game revision or failed patch.
+
+A `generated.json` entry may carry `"patchedSha256": "PENDING"` when its edits
+were written without the private raw source (for example from a cloud
+session). Its `rawSha256` is still enforced. A normal run stops on it; run
+`./tools/Regenerate.ps1 -GameDirectory './private/input' -RecordPendingHashes`
+once, check the result builds, and commit the rewritten `patches/generated.json`.
+Only the placeholder is replaced. Never commit `PENDING` to `main`.
 
 ## 5. Private game input and copyright boundary
 
@@ -279,7 +299,9 @@ require a choice. Import progress ends at the explicit Play button. Subsequent
 launches require neither the original container nor repeated extraction.
 
 Launcher CLI: `"Boom Boom Rocket.exe" --manage` for repair/reselect;
-`--dlc` for optional DLC; a package/folder path is also accepted.
+`--dlc` for optional DLC; `--setup` for the first-launch window on an
+installed game (Settings > Run Setup: re-import, DLC, Extras, then Play); a
+package/folder path is also accepted.
 `--wait-pid=<PID>` is an internal handoff which checks that PID belongs to this
 installation's runtime before waiting for exit. Do not pass runtime flags through
 the launcher; it does not forward arbitrary arguments.
@@ -290,8 +312,10 @@ gameplay and is B in menus; E/left click A, B/Backspace/right click B, X/Y their
 respective buttons. Keyboard is player one only. Use two physical controllers
 for local multiplayer. SDL3 is the default controller backend; XInput is an
 available runtime alternative. Graphics use Xenos guest translation through the
-D3D12 plugin; audio uses SDL3 output with FFmpeg-backed XMA decoding. Vulkan is
-not built by the Windows SDK script.
+xenos plugin, D3D12 by default; audio uses SDL3 output with FFmpeg-backed XMA
+decoding. `src/graphics_backend.h` picks Vulkan when no hardware D3D12 feature
+level 11_0 adapter exists; `bbr_gpu_backend` = `auto`/`d3d12`/`vulkan` (TOML,
+developer override) forces one. The log line `BBR: graphics API ...` shows it.
 
 Focused automated checks (run after SDK/codegen/configure):
 
@@ -332,13 +356,18 @@ Diagnostics:
   Failed transactions retain `.import-journal.json`/staging when recovery cannot
   complete; inspect before deleting anything. Do not erase saves to fix import.
 - Close the game before editing `resources/boom_boom_rocket.toml`.
-  `bbr_runtime_shortcuts = true` reenables ReXGlue overlay/console shortcuts after
-  restart; defaults false. Runtime `log_level`/`log_verbose` can enable more logs.
+  ReXGlue's function-key overlays/console (F3, F4, F7, Backtick) are never
+  dispatched; every player-facing setting belongs in the in-game Settings
+  menu. Runtime `log_level`/`log_verbose` can enable more logs.
   Do not restore the removed Desktop/AE118 trace probes.
 - Relevant saved flags: `bbr_timing_offset_ms` (clamped -200..200),
   `bbr_rocket_labels` and `bbr_player_two_rocket_labels` (-1 automatic, 0 none,
   1 arrows, 2 ABXY), `bbr_player_one_name`, `bbr_player_two_name`, `fullscreen`,
   `vsync`. VSync defaults on. Names are assigned once, not each launch.
+  Graphics options (Settings rows) are listed in section 7; new installs start at
+  `bbr_render_scale = 1` and `anisotropic_override = -1` from `defaults.toml`.
+- Aspect ratio (Graphics page or config, live): `bbr_aspect_ratio` = `16:9`
+  (default) or `4:3`. See "Aspect ratio" in section 7.
 - `boom_boom_rocket_multiplayer_probe` is an EXCLUDE_FROM_ALL diagnostic target
   using `BBR_MULTIPLAYER_TEST` and synthetic second-pad keys IJKL/U/O/N/M/F6.
   Never package it. `BBR_LEGACY_IMPORT` is off in public builds.
@@ -361,8 +390,8 @@ Diagnostics:
   operations return errors. The SDK still has unsupported service stubs; this
   handoff does not claim an exhaustive audit of every unused XAM function.
 - Native settings labels previously showed Invalid String on clean machines.
-  Import-time labels and native label assurance must stay aligned (81 current
-  PC string entries); do not renumber/remove entries casually.
+  Import-time labels and native label assurance must stay aligned (106 current
+  PC string entries, also checked by `Build-Launcher.ps1`); do not renumber/remove entries casually.
 - GPU plugin mismatch once prevented startup. Ship runtime/plugin from the same
   patched SDK; Build-Launcher checks GPU ABI 2 before packaging.
 - The smoke-test log warns that optional `gamecontrollerdb.txt` is absent; SDL3
@@ -382,10 +411,82 @@ Diagnostics:
   are unsigned; no guarantee against antivirus false positives is made.
 - DPI-scaled WinForms layout and procedural artwork replaced fixed/cluttered
   setup controls. Optional DLC lives in first setup and main-menu Download Content;
-  no extra Manage Game Files row is exposed in Help & Options.
-- Only 21 relevant SDK files are patched, not a copied shared SDK. Shared shooter,
+  Settings > Run Setup (2026-11-04, owner request) reopens the first-launch
+  window instead of a separate Manage Game Files row.
+- Only 23 relevant SDK files are patched, not a copied shared SDK. Shared shooter,
   network/LIVE/netplay, unrelated occlusion/timing hacks were intentionally omitted.
   libmspack uses its real source directory rather than Windows symlink placeholders.
+
+### Aspect ratio
+
+`src/aspect_ratio.h` turns the preference plus the selected resolution height
+into guest video mode, window size and presenter settings at startup
+(`OnPreSetup`); `SetPcResolution` reuses it. The 16:9 default is unchanged.
+The Graphics > Aspect Ratio row offers 16:9 and 4:3, and both switch live:
+the guest video mode stays 16:9 either way.
+
+- **4:3**: the game still renders 16:9; the presenter shows the centred 4:3
+  part, pillarboxed on a wide monitor. The game's menus sit in a centred
+  640x480 area, so menus stay whole; some side scenery is lost. Menu mouse
+  mapping and the title label use the visible 4:3 box.
+- **Not offered:** a "native" 4:3 video mode and 21:9/32:9 were tried and
+  removed (2026-11-04). The game has no ultrawide support (it draws a fixed
+  16:9 frame), so wider shapes could only stretch or crop. Real ultrawide
+  would need guest patches to the camera projection and HUD anchoring. The
+  SDK patches that supported them (`present_source_aspect`, exact 4:3 modes
+  reported as non-widescreen) are kept but unused; the app always sets
+  `present_source_aspect = 0`. Old configs with those values fall back to 16:9.
+
+**Graphics page (Help & Options > Graphics).** Every display option is a row
+on its own Graphics page; no hotkey opens a menu (the SDK's F3/F4/F7/Backtick
+overlays are never dispatched, see `src/runtime_shortcuts.h`). Settings keeps
+the game's own four rows (Rocket Labels, Sound FX, Music, Help) at their
+original positions, plus one PC row below Help: **Run Setup** (PC row 10,
+`BBR_RunSetup` → `BoomBoomRocketApp::OpenSetup`, which starts the root launcher
+with `--setup --wait-pid` and closes the game like Download Content). The authored Help & Options menu (`src/native_help.h`)
+opens `Options\Graphics.lua`; generated edit 16 (recomp.2) redirects the
+loader to the stock `Options\Options.lua` using a guest copy of that name, and
+`BBR_ClearCustomMenuState` sets `g_bbr_graphics_screen` from the original
+name. On that page the four native rows are moved off screen (y -1000) and
+`BBR_KeepGraphicsSelection` keeps the selection on the PC rows, which are
+created only there. The page title swaps the script's `IDS_OPTIONS` constant
+for the same-length `IDS_PCGRAPH` while it loads (`BBR_PatchUiScriptChunk`;
+the log line "Graphics page title key replaced N time(s)" should show 1 or
+more). Rows: Display Mode, Resolution, VSync, Show FPS, then Render Scale,
+Upscaling, Anti-Aliasing, Texture Filter and Aspect Ratio, then Reset Display
+Settings. The generated hook builds rows 4-8 generically: it asks `main.cpp` for the title (`BBR_PcRowTitle`), the
+choices (`BBR_PcRowChoiceCount`/`BBR_PcRowChoiceText`), the current choice
+(`BBR_PcRowChoice`) and the row's y (`BBR_SettingsRowY`), and reports a change
+through `BBR_SetPcRowChoice`. The table of rows, their choices and their
+labels is `src/graphics_options.h`; labels are lines in
+`setup/PcStrings.txt`. So choices, labels and row spacing can change in `src/`
+without new generated-patch hashes. Every row applies live:
+
+| Row | Setting | Applies |
+|---|---|---|
+| Render Scale 1x/2x/3x/Auto | `bbr_render_scale` (default 1) → `resolution_scale` | `ReinitializeContext` on the guest thread, like Resolution |
+| Upscaling Bilinear/FSR 1/CAS | `present_effect` | `Presenter::ReloadGuestOutputPaintConfigFromUIThread`, posted to the UI thread |
+| Anti-Aliasing Off/FXAA/FXAA High | `swap_post_effect` | Change callback in `GraphicsSystem` |
+| Texture Filter Default/2x-16x | `anisotropic_override` (-1 game default) | Samplers are chosen per draw |
+| Aspect Ratio 16:9/4:3 | `bbr_aspect_ratio` | Live (presenter crop + window size) |
+
+`present_dither`, `present_cas_additional_sharpness` and
+`present_fsr_sharpness_reduction` stay config-only; Reset restores them too.
+The ten Graphics rows use the original Settings spacing (`SettingsRowY`: 116 +
+30 per row in 640x480 menu space).
+
+The Resolution row's own scale (720p 1x, 1080p/1440p 2x, 4K 3x) is now used
+only when Render Scale is Auto. Configs that saved a non-default
+`resolution_scale` before this option are migrated to Auto, so their picture
+does not change. Reset Display Settings also restores the graphics defaults.
+CAS and FSR 1 use the SDK's prebuilt shader bytecode; the SDK patch defines
+`REX_HAS_FIDELITYFX_SDK` in `include/rex/ui/presenter.h` so every module sees
+the same paint-config layout. No FidelityFX download or GPU ABI change is
+involved. Temporal FSR 2/3 is not offered. With VSync on, the D3D12 presenter
+no longer presents with `ALLOW_TEARING` (no tearing in fullscreen). On Vulkan the
+app clears `vulkan_allow_present_mode_immediate` while VSync is on (mailbox/FIFO,
+no tearing; applies when the swap chain is next created); guest
+vblank is still a 60 Hz software timer, see `docs/performance-investigation.md`.
 
 ## 8. Prioritized next work
 
@@ -412,8 +513,8 @@ produced. A separate project Source.zip is unnecessary: GitHub's tagged source
 archive suffices **only when the tag matches the actual binaries**.
 
 Release names at the current version:
-`Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.1.zip` and
-`Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.1-Dependency-Source.zip`.
+`Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.zip` and
+`Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9-Dependency-Source.zip`.
 Version is currently duplicated in `VERSION`, native resource/title constants,
 managed assembly metadata and packaging defaults; update consistently only with
 owner approval. This handoff does not create/move a tag or change release assets.
@@ -422,6 +523,7 @@ References and attribution:
 
 - [Pinned ReXGlue source](https://github.com/rexglue/rexglue-sdk/tree/3eb9b511b4140d2769e27be63eae57d41bfa2afa)
   and its fetched `docs/`, `.gitmodules`, CMake dependency definitions.
+- [Performance/aspect-ratio/renderer investigation](docs/performance-investigation.md).
 - [Launcher notes](docs/launcher.md), [patch notes](patches/README.md),
   [runtime dependency-source/relink instructions](packaging/DEPENDENCY-SOURCE.txt).
 - [Velocity](https://github.com/hetelek/Velocity) and Free60 STFS format research

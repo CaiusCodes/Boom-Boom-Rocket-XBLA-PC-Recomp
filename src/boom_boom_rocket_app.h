@@ -8,6 +8,7 @@
 #include <cwchar>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,12 @@
 #include <rex/system/kernel_state.h>
 #include <rex/system/xam/content_manager.h>
 #include <rex/logging.h>
+#include <rex/system/interfaces/graphics.h>
+#include <rex/ui/presenter.h>
+#include <rex/system/gpu_plugin.h>
+#include "aspect_ratio.h"
+#include "graphics_backend.h"
+#include "graphics_options.h"
 #include "title_screen_version.h"
 #include "keyboard_driver.h"
 #include "runtime_shortcuts.h"
@@ -42,28 +49,43 @@ class BoomBoomRocketApp : public rex::ReXApp {
 
   inline static BoomBoomRocketApp* current_instance_ = nullptr;
   inline static bool dlc_installed_ = false;
-  static void OpenDlcImporter() {
+  // Opens the portable root launcher with these arguments, then closes the game
+  // normally; the launcher waits for this process to exit before it imports.
+  static void OpenLauncher(const wchar_t* arguments_prefix, const wchar_t* caption) {
     auto* app = current_instance_;
     if (!app || !app->window()) return;
     wchar_t module[MAX_PATH]{};
     if (!GetModuleFileNameW(nullptr,module,MAX_PATH)) return;
     const auto launcher = std::filesystem::path(module).parent_path().parent_path() / L"Boom Boom Rocket.exe";
     const auto hwnd = static_cast<HWND>(app->window()->GetNativeWindowHandle());
-    if (dlc_installed_) {
-      MessageBoxW(hwnd,L"Boom Boom Rock Pack DLC is already installed.",L"Download Content",MB_OK|MB_ICONINFORMATION);
-      return;
-    }
     if (!std::filesystem::exists(launcher)) {
-      MessageBoxW(hwnd,L"Use the complete single-launcher portable build to import DLC.",L"Download Content",MB_OK|MB_ICONINFORMATION);
+      MessageBoxW(hwnd,L"Use the complete single-launcher portable build for this option.",caption,MB_OK|MB_ICONINFORMATION);
       return;
     }
-    const std::wstring arguments = L"--dlc --wait-pid=" + std::to_wstring(GetCurrentProcessId());
+    const std::wstring arguments = std::wstring(arguments_prefix) + L" --wait-pid=" + std::to_wstring(GetCurrentProcessId());
     if (reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",launcher.c_str(),arguments.c_str(),launcher.parent_path().c_str(),SW_SHOWNORMAL))<=32) {
-      MessageBoxW(hwnd,L"Could not open the portable launcher.",L"Download Content",MB_OK|MB_ICONERROR);
+      MessageBoxW(hwnd,L"Could not open the portable launcher.",caption,MB_OK|MB_ICONERROR);
       return;
     }
     PostMessageW(hwnd,WM_CLOSE,0,0); // Normal runtime shutdown; manager waits for exit.
   }
+
+  static void OpenDlcImporter() {
+    auto* app = current_instance_;
+    if (!app || !app->window()) return;
+    if (dlc_installed_) {
+      const auto hwnd = static_cast<HWND>(app->window()->GetNativeWindowHandle());
+      MessageBoxW(hwnd,L"Boom Boom Rock Pack DLC is already installed.",L"Download Content",MB_OK|MB_ICONINFORMATION);
+      return;
+    }
+    OpenLauncher(L"--dlc",L"Download Content");
+  }
+
+  // Settings > Run Setup: the first-launch setup window again (re-import the
+  // game package, add DLC, Extras), then Play. Saves and settings are kept.
+  // No Windows confirmation box: a controller can't answer one, and Play in
+  // the setup window returns straight to the game (like Download Content).
+  static void OpenSetup() { OpenLauncher(L"--setup",L"Run Setup"); }
 
   static std::unique_ptr<rex::ui::WindowedApp> Create(
       rex::ui::WindowedAppContext& ctx) {
@@ -83,8 +105,159 @@ class BoomBoomRocketApp : public rex::ReXApp {
       return;
     }
 
-    // Use the exact same config file as the F4 settings overlay.
+    // The game's own config file.
     rex::cvar::SaveConfig(app->config_path());
+  }
+
+  // Turns the saved bbr_aspect_ratio preference and the selected resolution
+  // height into guest video mode, window size and presenter settings.
+  // Returns whether a saved value changed.
+  static bool ApplyAspectPlan(uint32_t height, bbr::AspectPlan* plan_out = nullptr,
+                              bool set_16x9_video_mode = true) {
+    const auto aspect = bbr::ParseAspectRatio(rex::cvar::GetFlagByName("bbr_aspect_ratio"));
+    const bbr::AspectPlan plan = bbr::PlanAspect(aspect, height);
+    bool changed = false;
+    // A video mode left over from the removed 4:3 Native / ultrawide choices
+    // is put back to 16:9 as well.
+    if (aspect != bbr::AspectRatio::k16x9 || set_16x9_video_mode ||
+        rex::cvar::HasNonDefaultValue("video_mode_width")) {
+      changed |= rex::cvar::SetFlagByName("video_mode_width", std::to_string(plan.guest_width));
+      changed |= rex::cvar::SetFlagByName("video_mode_height", std::to_string(plan.guest_height));
+    }
+    if (aspect == bbr::AspectRatio::k16x9) {
+      // Original behaviour: the window follows the guest video mode.
+      for (const char* name : {"window_width", "window_height"}) {
+        if (rex::cvar::HasNonDefaultValue(name)) {
+          rex::cvar::ResetToDefault(name);
+          changed = true;
+        }
+      }
+    } else {
+      changed |= rex::cvar::SetFlagByName("window_width", std::to_string(plan.window_width));
+      changed |= rex::cvar::SetFlagByName("window_height", std::to_string(plan.window_height));
+    }
+    bbr::visible_aspect.store(plan.visible_aspect, std::memory_order_relaxed);
+    if (plan_out) *plan_out = plan;
+    return changed;
+  }
+
+  // The presenter reads these integer settings every frame, so a 16:9 / 4:3
+  // change from the Graphics page takes effect immediately. The source aspect
+  // is always the display's (0); it also clears a value saved by older builds.
+  static void ApplyAspectPresenter(const bbr::AspectPlan& plan) {
+    rex::cvar::SetFlagByName("present_source_aspect", "0");
+    rex::cvar::SetFlagByName("present_crop_aspect_x", std::to_string(plan.crop_x));
+    rex::cvar::SetFlagByName("present_crop_aspect_y", std::to_string(plan.crop_y));
+    REXLOG_CAT_INFO(rex::log::core(),
+                    "BBR: aspect {}, guest video mode {}x{}, window {}x{}, crop {}:{}",
+                    rex::cvar::GetFlagByName("bbr_aspect_ratio"), plan.guest_width,
+                    plan.guest_height, plan.window_width, plan.window_height, plan.crop_x,
+                    plan.crop_y);
+  }
+
+  // Resizes the window on the UI thread.
+  static void ResizeWindow(uint32_t window_width, uint32_t window_height) {
+    BoomBoomRocketApp* app = current_instance_;
+    if (!app) return;
+    app->app_context().CallInUIThreadDeferred([app, window_width, window_height]() {
+      if (app->window()) {
+        static_cast<rex::ui::WindowSDL*>(app->window())->SetLogicalSize(window_width,
+                                                                       window_height);
+      }
+    });
+  }
+
+  // Aspect Ratio row: 16:9 and 4:3 both apply at once.
+  static void ApplyAspectChoiceLive() {
+    bbr::AspectPlan plan;
+    ApplyAspectPlan(uint32_t(CurrentOutputHeight()), &plan);
+    ApplyAspectPresenter(plan);
+    ResizeWindow(plan.window_width, plan.window_height);
+  }
+
+  // bbr_render_scale: 0 = follow the Resolution row, 1-3 = fixed multiple of
+  // the game's 1280x720 frame.
+  static int32_t RenderScalePreference() {
+    return bbr::NormalizeRenderScale(bbr::ParseInt(
+        rex::cvar::GetFlagByName("bbr_render_scale"), bbr::kRenderScaleDefault));
+  }
+
+  // Height of the selected Resolution (the window height when an aspect
+  // preference set one, else the guest video mode).
+  static int32_t CurrentOutputHeight() {
+    int32_t height = bbr::ParseInt(rex::cvar::GetFlagByName("window_height"), 0);
+    if (height <= 0) height = bbr::ParseInt(rex::cvar::GetFlagByName("video_mode_height"), 720);
+    return height > 0 ? height : 720;
+  }
+
+  // Serialises GPU context rebuilds from the Resolution and Render Scale rows.
+  inline static std::mutex render_scale_mutex_;
+
+  // Sets resolution_scale and rebuilds the scale-dependent GPU resources if it
+  // changed. Runs on the guest thread (Settings rows); never on the UI thread,
+  // because the rebuild waits for the GPU command thread. (SetFlagByName
+  // reports success, not change, so compare.)
+  static bool ApplyRenderScaleLocked(int32_t automatic_scale) {
+    BoomBoomRocketApp* app = current_instance_;
+    const int32_t scale = bbr::EffectiveRenderScale(RenderScalePreference(), automatic_scale);
+    if (bbr::ParseInt(rex::cvar::GetFlagByName("resolution_scale"), 1) == scale ||
+        !rex::cvar::SetFlagByName("resolution_scale", std::to_string(scale))) {
+      return false;
+    }
+    REXLOG_CAT_INFO(rex::log::core(), "BBR: render scale {}x", scale);
+    if (app && app->runtime() && app->runtime()->graphics_system()) {
+      app->runtime()->graphics_system()->ReinitializeContext();
+    }
+    return true;
+  }
+
+  // Applies present_* changes to the presenter. UI thread only.
+  static void ReloadPresenterFromUIThread() {
+    BoomBoomRocketApp* app = current_instance_;
+    if (!app || !app->runtime() || !app->runtime()->graphics_system()) return;
+    if (auto* presenter = app->runtime()->graphics_system()->presenter()) {
+      presenter->ReloadGuestOutputPaintConfigFromUIThread();
+    }
+  }
+
+  // Low-end defaults for every graphics option. Any thread; the render scale
+  // is applied by the caller (SetPcResolution).
+  static void SetGraphicsDefaults() {
+    for (const auto& setting : bbr::kGraphicsDefaults) {
+      rex::cvar::SetFlagByName(setting.name, setting.value);
+    }
+    ApplyAspectChoiceLive();  // Back to 16:9 now.
+    if (BoomBoomRocketApp* app = current_instance_) {
+      app->app_context().CallInUIThreadDeferred([] { ReloadPresenterFromUIThread(); });
+    }
+  }
+
+  // Graphics page rows 4-8 (Render Scale, Upscaling, Anti-Aliasing, Texture
+  // Filter, Aspect Ratio). Guest thread. All apply at once.
+  static void SetPcGraphicsChoice(uint32_t pc_row, uint32_t choice) {
+    BoomBoomRocketApp* app = current_instance_;
+    const bbr::GraphicsRow* row = bbr::GraphicsRowFor(pc_row);
+    if (!app || !row || choice >= row->count) return;
+    if (!rex::cvar::SetFlagByName(row->setting, row->choices[choice].value)) return;
+    const std::string_view setting(row->setting);
+    if (setting == "bbr_render_scale") {
+      std::lock_guard<std::mutex> lock(render_scale_mutex_);
+      ApplyRenderScaleLocked(bbr::AutoRenderScaleForHeight(CurrentOutputHeight()));
+    } else if (setting == "bbr_aspect_ratio") {
+      ApplyAspectChoiceLive();
+    } else if (setting == "present_effect") {
+      // The presenter's paint settings belong to the UI thread.
+      app->app_context().CallInUIThreadDeferred([] { ReloadPresenterFromUIThread(); });
+    }
+    // swap_post_effect applies through the SDK's change callback, and
+    // anisotropic_override is read for every draw.
+    SavePcSettings();
+  }
+
+  static uint32_t GetPcGraphicsChoice(uint32_t pc_row) {
+    const bbr::GraphicsRow* row = bbr::GraphicsRowFor(pc_row);
+    if (!row) return 0;
+    return bbr::ChoiceIndex(*row, rex::cvar::GetFlagByName(row->setting));
   }
 
   static void SetPcResolution(
@@ -96,59 +269,46 @@ class BoomBoomRocketApp : public rex::ReXApp {
       return;
     }
 
-    bool changed = false;
+    // The menu offers 16:9 sizes; the width follows the aspect preference.
+    (void)width;
+    bbr::AspectPlan plan;
+    bool changed = ApplyAspectPlan(uint32_t(std::max(height, 0)), &plan);
 
-    changed |= rex::cvar::SetFlagByName(
-        "video_mode_width",
-        std::to_string(width));
-
-    changed |= rex::cvar::SetFlagByName(
-        "video_mode_height",
-        std::to_string(height));
-
-    bool scale_changed = rex::cvar::SetFlagByName(
-        "resolution_scale",
-        std::to_string(scale));
-    changed |= scale_changed;
+    // `scale` is the row's automatic scale (720p 1x, 1080p/1440p 2x, 4K 3x).
+    // It is used only when the Render Scale row is Auto; the
+    // default is a fixed 1x. A changed scale rebuilds the scale-dependent
+    // graphics resources immediately.
+    {
+      std::lock_guard<std::mutex> lock(render_scale_mutex_);
+      changed |= ApplyRenderScaleLocked(scale);
+    }
 
     if (changed) {
       SavePcSettings();
     }
 
-    // Rebuild scale-dependent graphics resources immediately.
-    if (scale_changed && app->runtime() &&
-        app->runtime()->graphics_system()) {
-      app->runtime()->graphics_system()->ReinitializeContext();
-    }
-
     // Apply the output/window resolution immediately.
-    app->app_context().CallInUIThreadDeferred(
-        [app, width, height]() {
-          if (app->window()) {
-            auto* sdl_window =
-                static_cast<rex::ui::WindowSDL*>(app->window());
-
-            sdl_window->SetLogicalSize(width, height);
-          }
-        });
+    ResizeWindow(plan.window_width, plan.window_height);
   }
 
   static int32_t GetPcResolutionIndex() {
-    std::string width =
-        rex::cvar::GetFlagByName("video_mode_width");
-    std::string height =
-        rex::cvar::GetFlagByName("video_mode_height");
+    // Match by height: the width depends on the aspect ratio preference, and
+    // 4:3 keeps the resolution in the window size.
+    std::string height = rex::cvar::GetFlagByName("window_height");
+    if (height.empty() || height == "0") {
+      height = rex::cvar::GetFlagByName("video_mode_height");
+    }
 
-    if (width == "1280" && height == "720") {
+    if (height == "720") {
       return 0;
     }
-    if (width == "1920" && height == "1080") {
+    if (height == "1080") {
       return 1;
     }
-    if (width == "2560" && height == "1440") {
+    if (height == "1440") {
       return 2;
     }
-    if (width == "3840" && height == "2160") {
+    if (height == "2160") {
       return 3;
     }
 
@@ -159,7 +319,24 @@ class BoomBoomRocketApp : public rex::ReXApp {
     return value == "true" || value == "1";
   }
 
+  // The graphics API chosen at startup ("d3d12" or "vulkan").
+  inline static std::string gpu_backend_;
+
+  // Vulkan counterpart of the D3D12 no-tearing VSync patch. The presenter only
+  // picks modes the surface lists, in the order immediate, mailbox, FIFO
+  // relaxed, FIFO (always available). With VSync on, the two modes that can
+  // tear are skipped: mailbox (newest frame at the next refresh, no blocking)
+  // where the driver has it, else FIFO. VSync off keeps the original order.
+  // Applies when the swap chain is next created (startup, resize, fullscreen).
+  static void ApplyVulkanVSync(bool enabled) {
+    if (gpu_backend_ != "vulkan") return;
+    const char* allow_tearing = enabled ? "false" : "true";
+    rex::cvar::SetFlagByName("vulkan_allow_present_mode_immediate", allow_tearing);
+    rex::cvar::SetFlagByName("vulkan_allow_present_mode_fifo_relaxed", allow_tearing);
+  }
+
   static void SetPcVSync(bool enabled) {
+    ApplyVulkanVSync(enabled);
     if (rex::cvar::SetFlagByName(
             "vsync",
             enabled ? "true" : "false")) {
@@ -459,7 +636,6 @@ class BoomBoomRocketApp : public rex::ReXApp {
   void OnPostSetup() override {
     // Disable only the runtime bind dispatcher. Native game input has its own
     // listener; keeping ImGui preserves the title label and native Show FPS.
-    runtime_shortcuts_enabled_ = rex::cvar::GetFlagByName("bbr_runtime_shortcuts") == "true";
     auto keyboard = std::make_unique<BbrKeyboardDriver>();
     keyboard->Setup();
     keyboard->set_is_active_callback([this] {
@@ -486,13 +662,45 @@ class BoomBoomRocketApp : public rex::ReXApp {
 
   void OnPreSetup(rex::RuntimeConfig& config) override {
     config.gpu_plugin = "xenos";
+    {
+      // D3D12 unless this PC has no D3D12 GPU (or bbr_gpu_backend forces one).
+      // If the plugin fails here, the SDK retries "xenos" itself and reports.
+      const std::string preference = rex::cvar::GetFlagByName("bbr_gpu_backend");
+      gpu_backend_ = std::string(bbr::ChooseGpuBackend(preference, bbr::D3D12Usable()));
+      REXLOG_CAT_INFO(rex::log::core(), "BBR: graphics API {}", gpu_backend_);
+      config.graphics = rex::system::LoadGpuPlugin(config.gpu_plugin, gpu_backend_);
+      ApplyVulkanVSync(GetPcVSync());  // The plugin registers the Vulkan settings.
+    }
+    {
+      // Resolution height comes from the saved window size when an aspect
+      // preference set one, else from the guest video mode.
+      int32_t height = std::atoi(rex::cvar::GetFlagByName("window_height").c_str());
+      if (height <= 0) height = std::atoi(rex::cvar::GetFlagByName("video_mode_height").c_str());
+      bbr::AspectPlan plan;
+      // At 16:9, leave an unset video mode alone so the SDK's own defaults
+      // (including a `resolution` preset) behave exactly as before.
+      ApplyAspectPlan(uint32_t(height > 0 ? height : 720), &plan,
+                      rex::cvar::HasNonDefaultValue("video_mode_height"));
+      ApplyAspectPresenter(plan);
+
+      // Configs from before the Render scale option saved the Resolution
+      // row's scale directly. Keep that behaviour (Auto) for them; new
+      // installs default to a fixed 1x.
+      if (!rex::cvar::HasNonDefaultValue("bbr_render_scale") &&
+          rex::cvar::HasNonDefaultValue("resolution_scale")) {
+        rex::cvar::SetFlagByName("bbr_render_scale", std::to_string(bbr::kRenderScaleAuto));
+      }
+      const int32_t scale = bbr::EffectiveRenderScale(
+          RenderScalePreference(), bbr::AutoRenderScaleForHeight(CurrentOutputHeight()));
+      rex::cvar::SetFlagByName("resolution_scale", std::to_string(scale));
+    }
     // The title-local driver supplies the requested mappings. Do not also run
     // the runtime's generic shooter bindings/cursor-capture driver.
     rex::cvar::SetFlagByName("mnk_mode", "false");
   }
 
   void OnKeyDown(rex::ui::KeyEvent& event) override {
-    bbr::DispatchRuntimeShortcut(runtime_shortcuts_enabled_, event);
+    bbr::DispatchRuntimeShortcut(event);
   }
 
   // ReXGlue creates its normal game window before constructing Runtime.
@@ -941,7 +1149,32 @@ class BoomBoomRocketApp : public rex::ReXApp {
         L"IDS_PC_PRESS_A = Press A\r\n"
         L"IDS_PC_PRESS_ANY_KEY = Press Any Key\r\n"
         L"IDS_PC_KEYS_BONUS = Bonus Run: Space during gameplay\r\n"
-        L"IDS_PC_MANAGE_FILES = Manage Game Files";
+        L"IDS_PC_MANAGE_FILES = Manage Game Files\r\n"
+        L"IDS_PC_RENDER_SCALE = Render Scale\r\n"
+        L"IDS_PC_SCALE_AUTO = Auto\r\n"
+        L"IDS_PC_SCALE_1X = 1x\r\n"
+        L"IDS_PC_SCALE_2X = 2x\r\n"
+        L"IDS_PC_SCALE_3X = 3x\r\n"
+        L"IDS_PC_UPSCALING = Upscaling\r\n"
+        L"IDS_PC_BILINEAR = Bilinear\r\n"
+        L"IDS_PC_FSR = FSR 1\r\n"
+        L"IDS_PC_CAS = CAS\r\n"
+        L"IDS_PC_ANTI_ALIASING = Anti-Aliasing\r\n"
+        L"IDS_PC_FXAA = FXAA\r\n"
+        L"IDS_PC_FXAA_HIGH = FXAA High\r\n"
+        L"IDS_PC_TEXTURE_FILTER = Texture Filter\r\n"
+        L"IDS_PC_FILTER_DEFAULT = Default\r\n"
+        L"IDS_PC_SCALE_4X = 4x\r\n"
+        L"IDS_PC_SCALE_8X = 8x\r\n"
+        L"IDS_PC_SCALE_16X = 16x\r\n"
+        L"IDS_PC_ASPECT_RATIO = Aspect Ratio\r\n"
+        L"IDS_PC_ASPECT_16X9 = 16:9\r\n"
+        L"IDS_PC_ASPECT_4X3 = 4:3\r\n"
+        L"IDS_PC_ASPECT_4X3_NATIVE = 4:3 Native (Restart)\r\n"
+        L"IDS_PC_ASPECT_21X9 = 21:9 (Restart)\r\n"
+        L"IDS_PC_ASPECT_32X9 = 32:9 (Restart)\r\n"
+        L"IDS_PCGRAPH = Graphics\r\n"
+        L"IDS_PC_RUN_SETUP = Run Setup";
 
     for (const wchar_t* language_file : language_files) {
       const auto ini_path =
@@ -1370,7 +1603,6 @@ class BoomBoomRocketApp : public rex::ReXApp {
             text.size() * sizeof(wchar_t)));
   }
   bool install_base_mode_ = false;
-  bool runtime_shortcuts_enabled_ = false;
   std::unique_ptr<BbrTitleVersion> title_version_;
   ImFont* version_font_ = nullptr;
   bool install_dlc_mode_ = false;

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$BuildPreset='win-amd64-release',[string]$RuntimeDirectory,[string]$ReleaseVersion='0.9.1')
+param([string]$BuildPreset='win-amd64-release',[string]$RuntimeDirectory,[string]$ReleaseVersion='0.9')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 if($BuildPreset -notmatch '^[A-Za-z0-9_-]+$' -or $ReleaseVersion -notmatch '^[A-Za-z0-9._-]+$'){throw 'Invalid build/version.'}
@@ -34,7 +34,7 @@ $icon=Join-Path (Split-Path $release -Parent) 'game.ico'
 $app=Get-Content -LiteralPath (Join-Path $root 'src/boom_boom_rocket_app.h') -Raw
 $block=[regex]::Match($app,'const std::wstring pc_strings\s*=([\s\S]*?);').Groups[1].Value
 $labels=([regex]::Matches($block,'L"([^"]*)"')|ForEach-Object{$_.Groups[1].Value.Replace('\r',"`r").Replace('\n',"`n")}) -join ''
-if($labels.TrimEnd("`r","`n").Split("`n").Count -ne 81){throw 'Unexpected PC string table.'}
+if($labels.TrimEnd("`r","`n").Split("`n").Count -ne 106){throw 'Unexpected PC string table.'}
 $strings=Join-Path (Split-Path $release -Parent) 'pc-strings.txt'
 [IO.File]::WriteAllText($strings,$labels,[Text.UTF8Encoding]::new($false))
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'

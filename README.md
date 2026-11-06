@@ -3,7 +3,7 @@
 A native Windows PC recompilation of **Boom Boom Rocket**, the Xbox Live Arcade
 rhythm game, using [ReXGlue](https://github.com/rexglue/rexglue-sdk). The original
 Xbox 360 program is statically recompiled; this is not a wrapper that launches
-Xenia. Current version: **0.9.1**.
+Xenia. Current version: **0.9**.
 
 > **You need your own legally obtained copy of Boom Boom Rocket.** This project
 > contains no original game executable, graphics, sound, music or other game
@@ -20,7 +20,10 @@ Support is optional, and all projects and releases remain free.
 ## Requirements
 
 - Windows 10 or 11, 64-bit
-- An AVX2-capable x86-64-v3 CPU and a Direct3D 12-capable GPU
+- An AVX2-capable x86-64-v3 CPU (Intel 4th-gen Core "Haswell" / AMD Ryzen or newer);
+  the launcher explains when a CPU is too old
+- A Direct3D 12 GPU, or a Vulkan-capable GPU: the game uses Vulkan automatically when
+  no Direct3D 12 GPU is found
 - .NET Framework 4.8 for the portable launcher
 - Your own Boom Boom Rocket XBLA package (Title ID `5841086A`)
 - Optional: your own **Boom Boom Rock Pack DLC** package
@@ -30,7 +33,7 @@ two Xbox-compatible controllers connected before launch.
 
 ## Install and play
 
-1. Download `Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.1.zip` from
+1. Download `Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.zip` from
    [Releases](https://github.com/CaiusCodes/Boom-Boom-Rocket-XBLA-PC-Recomp/releases).
 2. Extract the whole ZIP into a writable folder, outside Program Files.
 3. Open **Boom Boom Rocket.exe** in the extracted root. Select your original
@@ -55,8 +58,11 @@ For DLC on first launch, use **Browse DLC (optional)** before or after choosing
 the game package, then click **Play**. **Skip DLC** clears a queued optional
 selection. Alternatively, use **Download Content** on the main menu later.
 Selecting it closes the game first and uses the same launcher. If installed,
-the side description says **Boom Boom Rock Pack DLC is already installed**. To repair/reselect the base package, close the
-game and run `"Boom Boom Rocket.exe" --manage`. DLC never blocks the initial import.
+the side description says **Boom Boom Rock Pack DLC is already installed**. To run setup
+again (re-import the base package, add DLC or choose Extras), pick **Run Setup** in
+Help & Options > Settings; it closes the game and opens the setup window, and
+**Play** returns to the game. `"Boom Boom Rocket.exe" --manage` also still works.
+DLC never blocks the initial import.
 
 Browse Package is disabled after a successful first import. Fullscreen is saved
 in the portable settings only if selected. Desktop shortcuts target the root
@@ -80,6 +86,9 @@ Do not redistribute imported `resources/assets` or original game packages.
 - Keyboard/mouse and Xbox-compatible controller support
 - Native menu mouse selection; paced mouse-wheel navigation on song lists
 - Windowed/fullscreen mode, resolution, VSync and optional FPS display
+- Help & Options > Graphics page: 1x/2x/3x render scale, FSR 1/CAS upscaling, FXAA and
+  anisotropic filtering, applied without a restart (low-end defaults out of the box)
+- Optional 4:3 picture (Graphics page; switches live)
 - Separate Gamepad Controls, Keyboard Controls and manual Timing Calibration pages
 - Portable saves and optional DLC imported from your own files
 - Automatic controller/keyboard rocket labels, unless you save a manual choice
@@ -187,7 +196,7 @@ ReXGlue, Extract-STFS and other dependencies retain their own licences in
 [packaging/licenses](packaging/licenses).
 
 FFmpeg and libmspack are LGPL components in the runtime. The matching
-`Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.1-Dependency-Source.zip` accompanies the
+`Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9-Dependency-Source.zip` accompanies the
 portable ZIP and includes their source and runtime rebuild/relink instructions.
 No original game files are needed to rebuild those libraries. Their licences
 permit modifications and reverse engineering to debug those modifications.

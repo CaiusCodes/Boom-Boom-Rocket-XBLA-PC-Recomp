@@ -20,7 +20,7 @@ function ExportRepo([string]$repo,[string]$output) {
 ExportRepo $SdkDirectory $source
 & (Join-Path $PSScriptRoot 'Apply-SourcePatches.ps1') -Directory $source -Manifest (Join-Path $root 'patches/sdk.json')
 $pins=@()
-foreach($module in @('cli11','libmspack','FFmpeg','tomlplusplus','simde','xxHash','spdlog','fmt','snappy','utfcpp','imgui','sdl3','tracy','o1heap','inja')) {
+foreach($module in @('cli11','libmspack','FFmpeg','tomlplusplus','simde','xxHash','spdlog','fmt','snappy','utfcpp','imgui','sdl3','tracy','o1heap','inja','volk','vulkan-headers','vulkan-memory-allocator','spirv-headers','spirv-tools','glslang')) {
  $relative='thirdparty/'+$module;$repo=Join-Path $SdkDirectory $relative
  $expected=(& git -C $SdkDirectory ls-tree HEAD -- $relative).Split()[2]
  $actual=& git -C $repo rev-parse HEAD
