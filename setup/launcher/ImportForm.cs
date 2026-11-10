@@ -67,14 +67,14 @@ namespace Bbr.Setup {
                 AddLabel("03",88,516,60,42,24,LauncherTheme.Cyan);
                 AddLabel("Extras (optional)",167,516,727,30,12,Color.White,true);
                 AddExtra(fullscreen,"Start in fullscreen",167,552,240);AddExtra(desktopShortcut,"Create desktop shortcut",447,552,260);
-                AddExtra(keepSaves,"Keep saves and DLC in another folder",167,588,300);
+                AddExtra(keepSaves,"Keep saves and user data in another folder",167,588,320);
                 keepSaves.CheckedChanged+=(s,e)=>{if(!updatingSaveFolder)KeepSavesChanged();};
-                AddButton(saveFolder,"Choose folder",487,586,150);saveFolder.Height=34;saveFolder.Click+=(s,e)=>ChooseSaveFolder();
+                AddButton(saveFolder,"Choose folder",507,586,150);saveFolder.Height=34;saveFolder.Click+=(s,e)=>ChooseSaveFolder();
                 saveWhere.Location=new Point(185,620);saveWhere.Size=new Size(709,20);saveWhere.BackColor=Color.Transparent;saveWhere.AutoEllipsis=true;saveWhere.Font=new Font("Segoe UI",9);Controls.Add(saveWhere);
                 UpdateSaveFolder();
             }
-            status.BackColor=Color.Transparent;status.ForeColor=LauncherTheme.Muted;status.Location=new Point(85,manage?550:550+Shift);status.Size=new Size(813,26);Controls.Add(status);
-            progress.Location=new Point(85,manage?584:584+Shift);progress.Size=new Size(813,13);Controls.Add(progress);
+            status.BackColor=Color.Transparent;status.ForeColor=LauncherTheme.Muted;status.Location=new Point(85,manage?550:656);status.Size=new Size(813,26);Controls.Add(status);
+            progress.Location=new Point(85,manage?584:686);progress.Size=new Size(813,manage?13:8);progress.Visible=manage;Controls.Add(progress);
             AddButton(cancel,"Close",manage?798:653,manage?609:609+Shift,128);cancel.Click+=(s,e)=>Close();CancelButton=cancel;
             AddButton(play,"Play",798,manage?609:609+Shift,128);play.Visible=!manage;play.Enabled=false;
             play.Click+=async(s,e)=>{
@@ -97,7 +97,7 @@ namespace Bbr.Setup {
         void AddLabel(string text,int x,int y,int width,int height,float size,Color color,bool bold=false){Controls.Add(new Label{Text=text,Location=new Point(x,y),Size=new Size(width,height),BackColor=Color.Transparent,ForeColor=color,Font=new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular)});}
         void AddButton(Button button,string text,int x,int y,int width) {button.Text=text;button.Location=new Point(x,y);button.Size=new Size(width,44);button.FlatStyle=FlatStyle.Flat;button.ForeColor=Color.FromArgb(42,219,255);Controls.Add(button);}
         void AddExtra(CheckBox box,string text,int x,int y,int width){box.Text=text;box.Location=new Point(x,y);box.Size=new Size(width,30);box.BackColor=Color.Transparent;box.ForeColor=LauncherTheme.Muted;box.Cursor=Cursors.Hand;Controls.Add(box);}
-        void SetBusy(bool value) {busy=value;bool ready=game.Ready();file.Enabled=!value&&(manage||rerun||!ready);choices.Enabled=dlc.Enabled=skipDlc.Enabled=fullscreen.Enabled=desktopShortcut.Enabled=keepSaves.Enabled=saveFolder.Enabled=!value;play.Enabled=!value&&pendingDlc==null&&ready;cancel.Text=value?"Cancel":"Close";}
+        void SetBusy(bool value) {busy=value;bool ready=game.Ready();file.Enabled=!value&&(manage||rerun||!ready);choices.Enabled=dlc.Enabled=skipDlc.Enabled=fullscreen.Enabled=desktopShortcut.Enabled=keepSaves.Enabled=saveFolder.Enabled=!value;play.Enabled=!value&&pendingDlc==null&&ready;cancel.Text=value?"Cancel":"Close";if(!manage)progress.Visible=value;}
         void Report(int value,string text) {if(IsDisposed)return;BeginInvoke(new Action(()=>{progress.Value=Math.Max(0,Math.Min(100,value));status.Text=text;}));}
         async Task Run(Action<CancellationToken> operation,bool launch) {
             if(busy)return;cancellation=new CancellationTokenSource();SetBusy(true);
@@ -136,7 +136,7 @@ namespace Bbr.Setup {
             if(pendingUserData!=null)status.Text="Click Play to keep saves in this folder again (resources\\userdata). Your other folder is kept.";
         }
         void ChooseSaveFolder() {
-            using(var picker=new FolderBrowserDialog{Description="Choose where to keep your Boom Boom Rocket saves, achievements and DLC.",ShowNewFolderButton=true}) {
+            using(var picker=new FolderBrowserDialog{Description="Choose where to keep your Boom Boom Rocket saves and user data.",ShowNewFolderButton=true}) {
                 string current=game.UserData;if(Directory.Exists(current))picker.SelectedPath=current;
                 if(picker.ShowDialog(this)!=DialogResult.OK){UpdateSaveFolder();return;}
                 try {

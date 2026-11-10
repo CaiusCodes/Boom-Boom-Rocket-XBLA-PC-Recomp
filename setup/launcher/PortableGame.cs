@@ -89,7 +89,7 @@ namespace Bbr.Setup {
                 string target=ResolveUserData(chosen),current=UserData;
                 if(SamePath(target,current))return target;
                 if(!HasSaveData(target)&&Directory.Exists(current)&&Directory.EnumerateFileSystemEntries(current).Any()) {
-                    report(10,"Copying saves and DLC to the new save folder...");
+                    report(10,"Copying saves and user data to the new folder...");
                     string temp=target+".copy-"+Guid.NewGuid().ToString("N").Substring(0,8);Paths.CheckParents(temp);
                     try {
                         Directory.CreateDirectory(temp);
