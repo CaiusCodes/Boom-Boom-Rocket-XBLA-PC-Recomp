@@ -18,12 +18,12 @@ Browse Package is greyed out after a successful import. Optional Extras:
 - Start in fullscreen: saves fullscreen in the portable game settings.
 - Create desktop shortcut: points to the root launcher. Recreate it if you move
   the game folder. Existing shortcuts are not overwritten.
-Both Extras are off by default and are applied when you click Play.
-
-Save folder (also under Extras) chooses where saves, achievements and DLC are
-kept. Default keeps them in resources/userdata. Choose a folder to copy them
-there when you click Play; the old folder is kept, and a folder that already
-has Boom Boom Rocket saves is used as it is. Change it again with Run Setup.
+- Keep saves and DLC in another folder: off by default, so saves,
+  achievements and DLC stay in resources/userdata. Tick it or click Choose
+  folder to pick another folder; they are copied there when you click Play.
+  The old folder is kept, and a folder that already has Boom Boom Rocket
+  saves is used as it is. Settings stay in resources. Change it via Run Setup.
+All Extras are off by default and are applied when you click Play.
 
 GRAPHICS
 --------
