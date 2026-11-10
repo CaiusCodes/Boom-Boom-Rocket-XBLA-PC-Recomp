@@ -15,6 +15,8 @@ namespace Bbr.Setup {
         readonly PortableGame game;
         readonly bool manage;
         readonly bool dlcOnly;
+        // First-launch / Run Setup window: 100px taller for the Extras section.
+        const int ExtrasHeight=786,Shift=ExtrasHeight-686;
         // Run Setup from the game's Settings: the first-launch window for an
         // installed game, so the package can be re-imported and Extras chosen.
         readonly bool rerun;
@@ -45,7 +47,7 @@ namespace Bbr.Setup {
             SuspendLayout();AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
             Text=dlcOnly?"Boom Boom Rocket — Import DLC":manage?"Boom Boom Rocket — Game Files":"Boom Boom Rocket";
             Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(9,15,23);ForeColor=Color.White;
-            ClientSize=new Size(960,686);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+            ClientSize=new Size(960,manage?LauncherTheme.BaseHeight:ExtrasHeight);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
             DoubleBuffered=true;
             Icon=GameIcon();
             AddLabel("01",88,176,60,42,24,LauncherTheme.Cyan);
@@ -62,17 +64,19 @@ namespace Bbr.Setup {
             choices.BackColor=BackColor;choices.ForeColor=ForeColor;choices.Visible=false;choices.HorizontalScrollbar=true;
             choices.SelectedIndexChanged+=async(s,e)=>{if(!busy&&choices.SelectedItem!=null)await Import(((PackageChoice)choices.SelectedItem).Path,choiceDlc);};Controls.Add(choices);
             if(!manage) {
-                AddLabel("Extras",85,505,95,30,11,Color.White,true);AddExtra(fullscreen,"Start in fullscreen",187,504,195);AddExtra(desktopShortcut,"Create desktop shortcut",390,504,255);
-                AddExtra(keepSaves,"Keep saves and DLC in another folder",187,536,440);
+                AddLabel("03",88,516,60,42,24,LauncherTheme.Cyan);
+                AddLabel("Extras (optional)",167,516,727,30,12,Color.White,true);
+                AddExtra(fullscreen,"Start in fullscreen",167,552,240);AddExtra(desktopShortcut,"Create desktop shortcut",447,552,260);
+                AddExtra(keepSaves,"Keep saves and DLC in another folder",167,588,300);
                 keepSaves.CheckedChanged+=(s,e)=>{if(!updatingSaveFolder)KeepSavesChanged();};
-                AddButton(saveFolder,"Choose folder",650,534,248);saveFolder.Height=34;saveFolder.ForeColor=LauncherTheme.Muted;saveFolder.Click+=(s,e)=>ChooseSaveFolder();
-                saveWhere.Location=new Point(205,566);saveWhere.Size=new Size(693,20);saveWhere.BackColor=Color.Transparent;saveWhere.AutoEllipsis=true;saveWhere.Font=new Font("Segoe UI",9);Controls.Add(saveWhere);
+                AddButton(saveFolder,"Choose folder",487,586,150);saveFolder.Height=34;saveFolder.Click+=(s,e)=>ChooseSaveFolder();
+                saveWhere.Location=new Point(185,620);saveWhere.Size=new Size(709,20);saveWhere.BackColor=Color.Transparent;saveWhere.AutoEllipsis=true;saveWhere.Font=new Font("Segoe UI",9);Controls.Add(saveWhere);
                 UpdateSaveFolder();
             }
-            status.BackColor=Color.Transparent;status.ForeColor=LauncherTheme.Muted;status.Location=manage?new Point(85,550):new Point(85,588);status.Size=new Size(813,manage?26:22);Controls.Add(status);
-            progress.Location=manage?new Point(85,584):new Point(85,618);progress.Size=manage?new Size(813,13):new Size(550,10);Controls.Add(progress);
-            AddButton(cancel,"Close",manage?798:653,609,128);cancel.Click+=(s,e)=>Close();CancelButton=cancel;
-            AddButton(play,"Play",798,609,128);play.Visible=!manage;play.Enabled=false;
+            status.BackColor=Color.Transparent;status.ForeColor=LauncherTheme.Muted;status.Location=new Point(85,manage?550:550+Shift);status.Size=new Size(813,26);Controls.Add(status);
+            progress.Location=new Point(85,manage?584:584+Shift);progress.Size=new Size(813,13);Controls.Add(progress);
+            AddButton(cancel,"Close",manage?798:653,manage?609:609+Shift,128);cancel.Click+=(s,e)=>Close();CancelButton=cancel;
+            AddButton(play,"Play",798,manage?609:609+Shift,128);play.Visible=!manage;play.Enabled=false;
             play.Click+=async(s,e)=>{
                 if(busy||pendingDlc!=null||!game.Ready())return;
                 if(pendingUserData!=null) {
@@ -89,7 +93,7 @@ namespace Bbr.Setup {
             FormClosing+=(s,e)=>{if(busy){e.Cancel=true;closeRequested=true;cancellation.Cancel();status.Text="Cancelling safely...";}};
             Shown+=async(s,e)=>await Initialize();ResumeLayout(true);
         }
-        protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);LauncherTheme.Paint(e.Graphics,ClientSize,dlcOnly?"D L C   I M P O R T":manage?"G A M E   F I L E S":"");}
+        protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);LauncherTheme.Paint(e.Graphics,ClientSize,dlcOnly?"D L C   I M P O R T":manage?"G A M E   F I L E S":"",!manage);}
         void AddLabel(string text,int x,int y,int width,int height,float size,Color color,bool bold=false){Controls.Add(new Label{Text=text,Location=new Point(x,y),Size=new Size(width,height),BackColor=Color.Transparent,ForeColor=color,Font=new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular)});}
         void AddButton(Button button,string text,int x,int y,int width) {button.Text=text;button.Location=new Point(x,y);button.Size=new Size(width,44);button.FlatStyle=FlatStyle.Flat;button.ForeColor=Color.FromArgb(42,219,255);Controls.Add(button);}
         void AddExtra(CheckBox box,string text,int x,int y,int width){box.Text=text;box.Location=new Point(x,y);box.Size=new Size(width,30);box.BackColor=Color.Transparent;box.ForeColor=LauncherTheme.Muted;box.Cursor=Cursors.Hand;Controls.Add(box);}

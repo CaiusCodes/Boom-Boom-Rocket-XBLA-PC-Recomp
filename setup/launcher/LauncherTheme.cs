@@ -13,17 +13,22 @@ namespace Bbr.Setup {
             p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.Left,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;
         }
 
-        internal static void Paint(Graphics g,Size size,string subtitle) {
+        // Artwork is laid out on a 960-wide canvas. The first-launch window is
+        // taller than the 686px management window to give Extras its own
+        // section; the skyline stays anchored to the bottom edge.
+        internal const int BaseHeight=686;
+        internal static void Paint(Graphics g,Size size,string subtitle,bool extrasSection=false) {
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            g.ScaleTransform(size.Width/960f,size.Height/686f);
-            using(var b=new LinearGradientBrush(new Rectangle(0,0,960,686),Color.FromArgb(11,20,31),Color.FromArgb(6,15,23),35f))g.FillRectangle(b,0,0,960,686);
+            float scale=size.Width/960f;int height=(int)Math.Round(size.Height/scale);
+            g.ScaleTransform(scale,scale);
+            using(var b=new LinearGradientBrush(new Rectangle(0,0,960,height),Color.FromArgb(11,20,31),Color.FromArgb(6,15,23),35f))g.FillRectangle(b,0,0,960,height);
             GlowText(g,"BOOM BOOM",new PointF(41,28),51,Cyan);
             GlowText(g,"ROCKET",new PointF(40,76),73,Pink);
             if(!string.IsNullOrEmpty(subtitle))using(var b=new SolidBrush(Color.FromArgb(221,247,255)))
             using(var f=new Font("Segoe UI",18,FontStyle.Regular,GraphicsUnit.Pixel))g.DrawString(subtitle,f,b,46,147);
             MinimalFirework(g,853,94);
-            using(var p=new Pen(Color.FromArgb(165,Cyan))){g.DrawLine(p,141,176,141,294);g.DrawLine(p,141,316,141,448);}
-            DrawSkyline(g);
+            using(var p=new Pen(Color.FromArgb(165,Cyan))){g.DrawLine(p,141,176,141,294);g.DrawLine(p,141,316,141,448);if(extrasSection)g.DrawLine(p,141,516,141,636);}
+            g.TranslateTransform(0,height-BaseHeight);DrawSkyline(g);
         }
         static void DrawField(Graphics g,RectangleF r) {
             using(var p=Rounded(r,4))using(var b=new SolidBrush(Color.FromArgb(15,26,39)))using(var pen=new Pen(Color.FromArgb(62,99,125))){g.FillPath(b,p);g.DrawPath(pen,p);}
