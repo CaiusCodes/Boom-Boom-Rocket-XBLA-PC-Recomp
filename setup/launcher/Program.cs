@@ -33,12 +33,18 @@ namespace Bbr.Launcher {
                     }else if(input==null&&(File.Exists(arg)||Directory.Exists(arg)))input=arg;
                     else throw new ArgumentException("Use Boom Boom Rocket.exe [package-or-folder], --setup or --manage.");
                 }
+                // A custom save folder on a disconnected drive opens setup instead,
+                // so the player can reconnect it or pick another folder.
+                string notice=null;
                 if(!manage&&!setup&&input==null&&game.Ready()) {
-                    game.Prepare((p,s)=>{},System.Threading.CancellationToken.None);
-                    game.Launch();return 0;
+                    if(game.UserDataAvailable()) {
+                        game.Prepare((p,s)=>{},System.Threading.CancellationToken.None);
+                        game.Launch();return 0;
+                    }
+                    setup=true;notice="Your save folder is not available: "+game.CustomUserData()+". Reconnect its drive, or change Save folder, then click Play.";
                 }
                 Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new ImportForm(game,manage,input,dlcOnly,setup&&!manage));return 0;
+                Application.Run(new ImportForm(game,manage,input,dlcOnly,setup&&!manage){Notice=notice});return 0;
             } catch(Exception error) {
                 MessageBox.Show(error.Message,"Boom Boom Rocket",MessageBoxButtons.OK,MessageBoxIcon.Error);
                 return 1;

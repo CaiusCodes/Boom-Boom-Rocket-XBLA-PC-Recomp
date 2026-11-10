@@ -20,6 +20,11 @@ Browse Package is greyed out after a successful import. Optional Extras:
   the game folder. Existing shortcuts are not overwritten.
 Both Extras are off by default and are applied when you click Play.
 
+Save folder (also under Extras) chooses where saves, achievements and DLC are
+kept. Default keeps them in resources/userdata. Choose a folder to copy them
+there when you click Play; the old folder is kept, and a folder that already
+has Boom Boom Rocket saves is used as it is. Change it again with Run Setup.
+
 GRAPHICS
 --------
 The game starts with settings for low-end PCs: a 1280x720 window, 1x render
@@ -59,7 +64,8 @@ Boom Boom Rocket/
 
 Keep the complete folder together when moving or backing up the game.
 resources/assets is the imported base game; resources/userdata holds saves,
-DLC and caches. Do not rename numbered userdata folders or redistribute imported
+DLC and caches (unless you chose another Save folder in setup, whose path is
+stored in resources/userdata-location.txt). Do not rename numbered userdata folders or redistribute imported
 game content. resources/import-manifest.json tracks the import, while the release
 manifest and SHA256SUMS.txt describe the immutable supplied files.
 

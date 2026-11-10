@@ -44,6 +44,92 @@ namespace Bbr.Setup {
         }
         string ManifestPath {get{return Path.Combine(Resources,"import-manifest.json");}}
         string JournalPath {get{return Path.Combine(Resources,".import-journal.json");}}
+        // Optional save folder. Saves, achievements, DLC and caches normally live
+        // in resources\userdata. A player can pick another folder in setup; its
+        // full path is then stored in resources\userdata-location.txt, which the
+        // game reads at startup. No file means the default folder.
+        internal string DefaultUserData {get{return Path.Combine(Resources,"userdata");}}
+        string LocationPath {get{return Path.Combine(Resources,"userdata-location.txt");}}
+        internal string CustomUserData() {
+            try {
+                if(!File.Exists(LocationPath))return null;
+                string text=File.ReadAllText(LocationPath,Encoding.UTF8).Trim().TrimStart('\uFEFF').Trim();
+                if(text.Length==0||!Path.IsPathRooted(text))return null;
+                text=Path.GetFullPath(text).TrimEnd(Path.DirectorySeparatorChar);
+                return SamePath(text,DefaultUserData)?null:text;
+            }catch(IOException){return null;}catch(ArgumentException){return null;}catch(NotSupportedException){return null;}catch(UnauthorizedAccessException){return null;}
+        }
+        internal string UserData {get{return CustomUserData()??DefaultUserData;}}
+        // A custom folder on a removed drive must not silently start a new,
+        // empty save in its place.
+        internal bool UserDataAvailable() {string custom=CustomUserData();return custom==null||Directory.Exists(custom);}
+        static bool SamePath(string a,string b) {return string.Equals(Path.GetFullPath(a).TrimEnd('\\'),Path.GetFullPath(b).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);}
+        static bool Inside(string path,string folder) {return Path.GetFullPath(path).TrimEnd('\\').StartsWith(Path.GetFullPath(folder).TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase);}
+        internal static bool HasSaveData(string folder) {
+            return Directory.Exists(Path.Combine(folder,"5841086A"))||Directory.Exists(Path.Combine(folder,"0000000000000000"));
+        }
+        // The chosen folder is used as-is when it is new, empty or already holds
+        // Boom Boom Rocket data (e.g. a synced backup). Any other folder gets a
+        // "Boom Boom Rocket Saves" subfolder so unrelated files are never mixed in.
+        internal string ResolveUserData(string chosen) {
+            if(string.IsNullOrWhiteSpace(chosen)||!Path.IsPathRooted(chosen))throw new IOException("Choose a full folder path for your saves.");
+            string target=Path.GetFullPath(chosen).TrimEnd(Path.DirectorySeparatorChar);
+            if(SamePath(target,DefaultUserData))return DefaultUserData;
+            if(Directory.Exists(target)&&!HasSaveData(target)&&Directory.EnumerateFileSystemEntries(target).Any())target=Path.Combine(target,"Boom Boom Rocket Saves");
+            if(SamePath(target,Resources)||Inside(target,Resources))throw new IOException("Choose a folder outside the game's resources folder, or use the default save folder.");
+            if(Inside(target,UserData)||Inside(UserData,target))throw new IOException("Choose a folder that is not inside the current save folder.");
+            Paths.CheckParents(target);
+            return target;
+        }
+        // Copies (never moves) the current saves, DLC and achievements to the new
+        // folder, then switches the game to it. The old folder is left in place.
+        internal string SetUserData(string chosen,Action<int,string> report,CancellationToken cancel) {
+            using(Lock()) {
+                CheckNotRunning();RecoverLocked();
+                string target=ResolveUserData(chosen),current=UserData;
+                if(SamePath(target,current))return target;
+                if(!HasSaveData(target)&&Directory.Exists(current)&&Directory.EnumerateFileSystemEntries(current).Any()) {
+                    report(10,"Copying saves and DLC to the new save folder...");
+                    string temp=target+".copy-"+Guid.NewGuid().ToString("N").Substring(0,8);Paths.CheckParents(temp);
+                    try {
+                        Directory.CreateDirectory(temp);
+                        foreach(string file in Directory.EnumerateFiles(current)){cancel.ThrowIfCancellationRequested();File.Copy(file,Path.Combine(temp,Path.GetFileName(file)),false);}
+                        foreach(string folder in Directory.EnumerateDirectories(current)) {
+                            // The shader/runtime cache is rebuilt by the game; don't copy it.
+                            if(Path.GetFileName(folder).Equals("cache",StringComparison.OrdinalIgnoreCase))continue;
+                            CopyTree(folder,Path.Combine(temp,Path.GetFileName(folder)),cancel);
+                        }
+                        cancel.ThrowIfCancellationRequested();
+                        if(Directory.Exists(target))Directory.Delete(target,false); // Only ever empty here.
+                        Move(temp,target);
+                    }catch {if(Directory.Exists(temp))Remove(temp);throw;}
+                }else Directory.CreateDirectory(target);
+                if(SamePath(target,DefaultUserData)) {if(File.Exists(LocationPath))File.Delete(LocationPath);}
+                else {
+                    string temp=LocationPath+".tmp";File.WriteAllText(temp,target+"\r\n",new UTF8Encoding(false));
+                    if(!MoveFileEx(temp,LocationPath,1|8))throw new IOException("Could not save the save folder setting.",new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()));
+                }
+                report(100,"Save folder set.");
+                return target;
+            }
+        }
+        // DLC goes into the save folder. When that is a custom folder (possibly
+        // another drive), copy beside the target and swap it in by renaming.
+        static void InstallOutside(string root,string relative,string source,CancellationToken cancel) {
+            string target=Path.Combine(root,relative);Paths.CheckParents(target);
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            string suffix=Guid.NewGuid().ToString("N").Substring(0,8),temp=target+".new-"+suffix,old=null;
+            try {
+                if(Directory.Exists(source))CopyTree(source,temp,cancel);else File.Copy(source,temp);
+                cancel.ThrowIfCancellationRequested();
+                if(Exists(target)){old=target+".old-"+suffix;Move(target,old);}
+                Move(temp,target);
+            }catch {
+                if(old!=null&&!Exists(target)&&Exists(old))Move(old,target);
+                if(Exists(temp))Remove(temp);throw;
+            }
+            if(old!=null)Remove(old);
+        }
         static bool Exists(string path) {return File.Exists(path)||Directory.Exists(path);}
         static void Move(string source,string target) {
             Directory.CreateDirectory(Path.GetDirectoryName(target));
@@ -207,15 +293,23 @@ namespace Bbr.Setup {
                             InstallEngine.ValidateSupportedXex(Path.Combine(data,"default.xex"));InstallEngine.PatchLabels(data);
                             replacements.Add("assets",data);
                         }else {
-                            string content="userdata\\0000000000000000\\5841086A\\";
-                            string installed=Path.Combine(Resources,content,"00000002");
+                            string custom=CustomUserData();
+                            if(custom!=null&&!Directory.Exists(custom))throw new IOException("Your save folder is not available: "+custom+". Reconnect its drive, or choose another save folder in setup.");
+                            string content="0000000000000000\\5841086A\\";
+                            string installed=Path.Combine(UserData,content,"00000002");
                             if(Directory.Exists(installed)) {
                                 string existing=Directory.GetDirectories(installed).Select(Path.GetFileName).FirstOrDefault(n=>n.StartsWith(package.ContentId,StringComparison.OrdinalIgnoreCase)&&(n.Length==40||n.Length==42));
                                 if(existing!=null)package.ContentName=existing;
                             }
                             string header=Path.Combine(stage,"dlc.header");package.WriteDlcHeader(header);
-                            replacements.Add(content+"00000002\\"+package.ContentName,data);
-                            replacements.Add(content+"Headers\\00000002\\"+package.ContentName+".header",header);
+                            if(custom==null) {
+                                replacements.Add("userdata\\"+content+"00000002\\"+package.ContentName,data);
+                                replacements.Add("userdata\\"+content+"Headers\\00000002\\"+package.ContentName+".header",header);
+                            }else {
+                                report(92,"Copying DLC to your save folder...");
+                                InstallOutside(custom,content+"00000002\\"+package.ContentName,data,cancel);
+                                InstallOutside(custom,content+"Headers\\00000002\\"+package.ContentName+".header",header,CancellationToken.None);
+                            }
                             manifest.dlc=(manifest.dlc??new string[0]).Concat(new[]{package.ContentId}).Distinct().ToArray();
                         }
                     }
@@ -241,7 +335,7 @@ namespace Bbr.Setup {
                     var replacements=new Dictionary<string,string>();string data=Path.Combine(stage,"assets");
                     report(10,"Reusing existing game assets...");CopyTree(Path.Combine(sourceResources,"assets"),data,cancel);InstallEngine.PatchLabels(data);replacements.Add("assets",data);
                     if(!string.Equals(Resources,sourceResources,StringComparison.OrdinalIgnoreCase)) {
-                        foreach(string name in new[]{"userdata","boom_boom_rocket.toml"}) {
+                        foreach(string name in new[]{"userdata","boom_boom_rocket.toml","userdata-location.txt"}) {
                             string source=Path.Combine(sourceResources,name),target=Path.Combine(Resources,name),copy=Path.Combine(stage,name);
                             if(Exists(source)&&!Exists(target)) {if(Directory.Exists(source))CopyTree(source,copy,cancel);else File.Copy(source,copy);replacements.Add(name,copy);}
                             else if(Exists(source)&&Exists(target))throw new IOException("Both locations contain "+name+". Choose a fresh launcher folder to migrate without overwriting data.");
@@ -314,6 +408,7 @@ namespace Bbr.Setup {
                 if(!Ready())throw new IOException("Select your original game package first.");
                 string runtime=Path.Combine(Resources,"boom_boom_rocket.exe");
                 if(!File.Exists(runtime))throw new IOException("Runtime is missing. Extract the complete download, including resources.");
+                if(!UserDataAvailable())throw new IOException(MissingUserDataMessage(CustomUserData()));
                 if(!CpuSupported())throw new IOException(UnsupportedCpuMessage);
                 using(var process=Process.Start(new ProcessStartInfo(runtime){WorkingDirectory=Resources,UseShellExecute=false})) {
                     // The runtime is built for x86-64-v3 (AVX2/FMA/BMI2). An older CPU
@@ -323,6 +418,9 @@ namespace Bbr.Setup {
                         throw new IOException(UnsupportedCpuMessage);
                 }
             }
+        }
+        internal static string MissingUserDataMessage(string folder) {
+            return "Your save folder is not available:\n"+folder+"\n\nReconnect the drive it is on, or choose another save folder (or the default) in setup.";
         }
         [DllImport("kernel32.dll")] static extern bool IsProcessorFeaturePresent(uint feature);
         const uint PfAvx=39,PfAvx2=40;

@@ -31,6 +31,7 @@
 #include "graphics_backend.h"
 #include "graphics_options.h"
 #include "title_screen_version.h"
+#include "user_data_location.h"
 #include "keyboard_driver.h"
 #include "runtime_shortcuts.h"
 #include "local_multiplayer.h"
@@ -435,9 +436,28 @@ class BoomBoomRocketApp : public rex::ReXApp {
     }
 
     // Keep saves, achievements, installed DLC and runtime caches alongside
-    // the game so the entire installation can be moved as one portable folder.
-    const auto user_data_path =
-        app_directory / "userdata";
+    // the game so the entire installation can be moved as one portable folder,
+    // unless the player chose another save folder in the launcher's setup.
+    auto user_data_path = app_directory / "userdata";
+    bool custom_user_data = false;
+    if (const auto custom = bbr::ReadUserDataLocation(app_directory);
+        !custom.empty()) {
+      std::error_code error;
+      if (std::filesystem::is_directory(custom, error)) {
+        user_data_path = custom;
+        custom_user_data = true;
+      } else {
+        // Never start a fresh, empty save in place of a missing drive. The
+        // launcher normally catches this first; this covers a direct start.
+        const std::wstring message =
+            L"Your save folder is not available:\n" + custom.wstring() +
+            L"\n\nThe game will use the default save folder (resources\\userdata) "
+            L"this time. To use your save folder, close the game, reconnect its "
+            L"drive and open Boom Boom Rocket.exe.";
+        MessageBoxW(nullptr, message.c_str(), L"Boom Boom Rocket",
+                    MB_OK | MB_ICONWARNING);
+      }
+    }
 
     paths.user_data_root = user_data_path;
     paths.cache_root = user_data_path / "cache";
@@ -468,7 +488,10 @@ class BoomBoomRocketApp : public rex::ReXApp {
             << "  cache\\\n\n"
             << "The numbered folders use the Xbox 360 storage layout.\n"
             << "Do not rename or move them individually. To back up or move\n"
-            << "the game, copy the entire Boom Boom Rocket folder.\n";
+            << (custom_user_data
+                    ? "your saves, copy this entire folder. To change it, use\n"
+                      "Save folder in setup (Help & Options > Settings > Run Setup).\n"
+                    : "the game, copy the entire Boom Boom Rocket folder.\n");
       }
     }
 

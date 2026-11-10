@@ -26,6 +26,13 @@ namespace Bbr.Setup {
         readonly Label selectedDlc=new Label();
         readonly Button play=new LauncherButton(LauncherTheme.Pink,true);
         readonly CheckBox fullscreen=new CheckBox(),desktopShortcut=new CheckBox();
+        readonly Button saveFolder=new LauncherButton(LauncherTheme.Muted,false);
+        readonly ToolTip tips=new ToolTip();
+        // Set when the player picks a save folder; applied when Play is clicked.
+        // An empty string means "back to the default folder".
+        string pendingUserData;
+        // Shown instead of the usual ready text, e.g. when the save folder is missing.
+        internal string Notice;
         string pendingDlc;
         CancellationTokenSource cancellation;
         bool busy,closeRequested,choiceDlc;
@@ -36,7 +43,7 @@ namespace Bbr.Setup {
             Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(9,15,23);ForeColor=Color.White;
             ClientSize=new Size(960,686);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
             DoubleBuffered=true;
-            try {Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);}catch{}
+            Icon=GameIcon();
             AddLabel("01",88,176,60,42,24,LauncherTheme.Cyan);
             AddLabel(dlcOnly?"Boom Boom Rock Pack DLC":manage?"Original game assets":"Your original game package",167,176,727,30,12,Color.White,true);
             AddLabel(dlcOnly?"Choose your legally obtained Rock Pack package to add the extra songs.":"Choose your legally obtained Xbox 360 package. Your original files stay untouched.",167,214,727,24,10,LauncherTheme.Muted);
@@ -50,12 +57,24 @@ namespace Bbr.Setup {
             choices.Location=new Point(167,460);choices.Size=new Size(727,43);
             choices.BackColor=BackColor;choices.ForeColor=ForeColor;choices.Visible=false;choices.HorizontalScrollbar=true;
             choices.SelectedIndexChanged+=async(s,e)=>{if(!busy&&choices.SelectedItem!=null)await Import(((PackageChoice)choices.SelectedItem).Path,choiceDlc);};Controls.Add(choices);
-            if(!manage){AddLabel("Extras",85,511,95,30,11,Color.White,true);AddExtra(fullscreen,"Start in fullscreen",187);AddExtra(desktopShortcut,"Create desktop shortcut",450);}
+            if(!manage) {
+                AddLabel("Extras",85,511,95,30,11,Color.White,true);AddExtra(fullscreen,"Start in fullscreen",187,195);AddExtra(desktopShortcut,"Create desktop shortcut",390,235);
+                AddButton(saveFolder,"",650,505,248);saveFolder.Height=36;saveFolder.ForeColor=LauncherTheme.Muted;saveFolder.Click+=(s,e)=>SaveFolderMenu();UpdateSaveFolder();
+            }
             status.BackColor=Color.Transparent;status.ForeColor=LauncherTheme.Muted;status.Location=new Point(85,550);status.Size=new Size(813,26);Controls.Add(status);
             progress.Location=new Point(85,584);progress.Size=new Size(813,13);Controls.Add(progress);
             AddButton(cancel,"Close",manage?798:653,609,128);cancel.Click+=(s,e)=>Close();CancelButton=cancel;
             AddButton(play,"Play",798,609,128);play.Visible=!manage;play.Enabled=false;
-            play.Click+=(s,e)=>{if(busy||pendingDlc!=null||!game.Ready())return;try{game.ApplyExtras(fullscreen.Checked,desktopShortcut.Checked);game.Launch();Close();}catch(Exception error){MessageBox.Show(this,error.Message,"Could not start game",MessageBoxButtons.OK,MessageBoxIcon.Error);}};
+            play.Click+=async(s,e)=>{
+                if(busy||pendingDlc!=null||!game.Ready())return;
+                if(pendingUserData!=null) {
+                    string chosen=pendingUserData.Length==0?game.DefaultUserData:pendingUserData;bool moved=false;
+                    await Run(token=>{game.SetUserData(chosen,Report,token);moved=true;},false);
+                    if(!moved||IsDisposed||closeRequested)return;
+                    pendingUserData=null;UpdateSaveFolder();
+                }
+                try{game.ApplyExtras(fullscreen.Checked,desktopShortcut.Checked);game.Launch();Close();}catch(Exception error){MessageBox.Show(this,error.Message,"Could not start game",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            };
             AllowDrop=true;
             DragEnter+=(s,e)=>{e.Effect=!busy&&e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;};
             DragDrop+=async(s,e)=>{var paths=e.Data.GetData(DataFormats.FileDrop) as string[];if(paths==null)return;if(paths.Length!=1){status.Text="Drop one package or folder at a time.";return;}await SelectInput(paths[0],dlcOnly,true);};
@@ -65,8 +84,8 @@ namespace Bbr.Setup {
         protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);LauncherTheme.Paint(e.Graphics,ClientSize,dlcOnly?"D L C   I M P O R T":manage?"G A M E   F I L E S":"");}
         void AddLabel(string text,int x,int y,int width,int height,float size,Color color,bool bold=false){Controls.Add(new Label{Text=text,Location=new Point(x,y),Size=new Size(width,height),BackColor=Color.Transparent,ForeColor=color,Font=new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular)});}
         void AddButton(Button button,string text,int x,int y,int width) {button.Text=text;button.Location=new Point(x,y);button.Size=new Size(width,44);button.FlatStyle=FlatStyle.Flat;button.ForeColor=Color.FromArgb(42,219,255);Controls.Add(button);}
-        void AddExtra(CheckBox box,string text,int x){box.Text=text;box.Location=new Point(x,510);box.Size=new Size(255,30);box.BackColor=Color.Transparent;box.ForeColor=LauncherTheme.Muted;box.Cursor=Cursors.Hand;Controls.Add(box);}
-        void SetBusy(bool value) {busy=value;bool ready=game.Ready();file.Enabled=!value&&(manage||rerun||!ready);choices.Enabled=dlc.Enabled=skipDlc.Enabled=fullscreen.Enabled=desktopShortcut.Enabled=!value;play.Enabled=!value&&pendingDlc==null&&ready;cancel.Text=value?"Cancel":"Close";}
+        void AddExtra(CheckBox box,string text,int x,int width){box.Text=text;box.Location=new Point(x,510);box.Size=new Size(width,30);box.BackColor=Color.Transparent;box.ForeColor=LauncherTheme.Muted;box.Cursor=Cursors.Hand;Controls.Add(box);}
+        void SetBusy(bool value) {busy=value;bool ready=game.Ready();file.Enabled=!value&&(manage||rerun||!ready);choices.Enabled=dlc.Enabled=skipDlc.Enabled=fullscreen.Enabled=desktopShortcut.Enabled=saveFolder.Enabled=!value;play.Enabled=!value&&pendingDlc==null&&ready;cancel.Text=value?"Cancel":"Close";}
         void Report(int value,string text) {if(IsDisposed)return;BeginInvoke(new Action(()=>{progress.Value=Math.Max(0,Math.Min(100,value));status.Text=text;}));}
         async Task Run(Action<CancellationToken> operation,bool launch) {
             if(busy)return;cancellation=new CancellationTokenSource();SetBusy(true);
@@ -78,10 +97,52 @@ namespace Bbr.Setup {
         async Task Initialize() {
             await Run(token=>game.Prepare(Report,token),false);
             if(IsDisposed||closeRequested)return;
+            if(Notice!=null&&!manage){status.Text=Notice;if(game.Ready())return;}
             if(!manage&&game.Ready()){status.Text=rerun?"Game ready. Re-import your package, add DLC or choose Extras, or click Play. Saves and settings are kept.":"Game ready. Add optional DLC, or click Play to start.";return;}
             if(initialInput!=null){await SelectInput(initialInput,dlcOnly,true);return;}
             if(!manage)await Find(game.Root,false,false);
             else status.Text=dlcOnly?"Choose your Boom Boom Rock Pack DLC package. Import starts as soon as you select it.":"Import optional DLC, or repair assets. Saves and settings are preserved.";
+        }
+        // Same multi-size icon as the game, so the title bar and taskbar match it.
+        static Icon GameIcon() {
+            try {
+                using(var stream=typeof(ImportForm).Assembly.GetManifestResourceStream("Bbr.GameIcon"))
+                    if(stream!=null)return new Icon(stream);
+            }catch(ArgumentException){}
+            try {return Icon.ExtractAssociatedIcon(Application.ExecutablePath);}catch{return null;}
+        }
+        void UpdateSaveFolder() {
+            string shown=pendingUserData==null?game.CustomUserData():pendingUserData.Length==0?null:pendingUserData;
+            saveFolder.Text=shown==null?"Save folder: Default":"Save folder: Custom";
+            tips.SetToolTip(saveFolder,"Saves, achievements and DLC are kept in:\n"+(shown??game.DefaultUserData));
+        }
+        void SaveFolderMenu() {
+            if(busy)return;
+            var menu=new ContextMenuStrip();
+            menu.Items.Add("Choose a folder...",null,(s,e)=>ChooseSaveFolder());
+            bool custom=pendingUserData==null?game.CustomUserData()!=null:pendingUserData.Length>0;
+            var reset=menu.Items.Add("Use the default folder (resources\\userdata)",null,(s,e)=>{
+                pendingUserData=game.CustomUserData()==null?null:"";UpdateSaveFolder();
+                status.Text="Saves will stay in the game folder. Click Play to apply.";
+            });
+            reset.Enabled=custom;
+            menu.Closed+=(s,e)=>BeginInvoke(new Action(menu.Dispose));
+            menu.Show(saveFolder,new Point(0,saveFolder.Height));
+        }
+        void ChooseSaveFolder() {
+            using(var picker=new FolderBrowserDialog{Description="Choose where to keep your Boom Boom Rocket saves, achievements and DLC.",ShowNewFolderButton=true}) {
+                string current=game.UserData;if(Directory.Exists(current))picker.SelectedPath=current;
+                if(picker.ShowDialog(this)!=DialogResult.OK)return;
+                try {
+                    string target=game.ResolveUserData(picker.SelectedPath);
+                    if(string.Equals(target,game.DefaultUserData,StringComparison.OrdinalIgnoreCase)){pendingUserData=game.CustomUserData()==null?null:"";}
+                    else pendingUserData=target;
+                    UpdateSaveFolder();
+                    status.Text=pendingUserData==null?"That is already your save folder.":
+                        PortableGame.HasSaveData(target)?"Existing saves found there. Click Play to use them.":
+                        "Click Play to copy your saves there. The old folder is kept.";
+                }catch(IOException error){MessageBox.Show(this,error.Message,"Choose another folder",MessageBoxButtons.OK,MessageBoxIcon.Information);}
+            }
         }
         async Task Browse(bool addon) {
             using(var picker=new OpenFileDialog{Title=addon?"Choose Boom Boom Rock Pack DLC":"Choose your original Boom Boom Rocket package",Filter="Xbox 360 package (all files)|*.*",CheckFileExists=true,RestoreDirectory=true,InitialDirectory=game.Root})

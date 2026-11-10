@@ -97,6 +97,8 @@ add_executable(bbr_profile_tests EXCLUDE_FROM_ALL tests/profile_welcome_test.cpp
 target_include_directories(bbr_profile_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 add_executable(bbr_timing_tests EXCLUDE_FROM_ALL tests/timing_calibration_test.cpp)
 target_include_directories(bbr_timing_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+add_executable(bbr_user_data_tests EXCLUDE_FROM_ALL tests/user_data_location_test.cpp)
+target_include_directories(bbr_user_data_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Isolated UI probe supplies a second synthetic pad using IJKL/U/O/N/M/F6.
 # Production never includes this driver and requires two physical controllers.

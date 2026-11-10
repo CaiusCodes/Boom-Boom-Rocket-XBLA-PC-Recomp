@@ -169,6 +169,26 @@ internal static class PortableLauncherTests {
             try{link=shell.GetType().InvokeMember("CreateShortcut",System.Reflection.BindingFlags.InvokeMethod,null,shell,new object[]{shortcutPath});string target=(string)link.GetType().InvokeMember("TargetPath",System.Reflection.BindingFlags.GetProperty,null,link,null);Check(string.Equals(target,Path.Combine(root,"Boom Boom Rocket.exe"),StringComparison.OrdinalIgnoreCase),"desktop shortcut targets the root portable launcher");}
             finally{if(link!=null)System.Runtime.InteropServices.Marshal.FinalReleaseComObject(link);System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell);}
             string shortcutHash=Hash(shortcutPath);Reject(()=>game.ApplyExtras(false,true,desktop),"existing desktop shortcut is never silently overwritten");Check(Hash(shortcutPath)==shortcutHash,"existing shortcut remains unchanged");
+            // Optional save folder chosen in setup.
+            Check(game.CustomUserData()==null&&game.UserDataAvailable()&&string.Equals(game.UserData,Path.Combine(game.Resources,"userdata"),StringComparison.OrdinalIgnoreCase),"saves default to resources\\userdata with no location file");
+            string chosen=Path.Combine(work,"custom-saves");game.SetUserData(chosen,(p,s)=>{},CancellationToken.None);
+            Check(string.Equals(game.UserData,chosen,StringComparison.OrdinalIgnoreCase)&&File.ReadAllText(Path.Combine(chosen,"5841086A","profile","User","save"))=="save sentinel","custom save folder receives copied saves");
+            Check(Directory.Exists(Path.Combine(chosen,"0000000000000000","5841086A","00000002"))&&File.ReadAllText(Path.Combine(saves,"save"))=="save sentinel","DLC copied too; old save folder left in place");
+            Check(Hash(config)!=null&&File.ReadAllText(config).Contains("Settings preservation sentinel"),"changing save folder keeps settings");
+            game.Import(addon,true,(p,s)=>{},CancellationToken.None);
+            string customHeaders=Path.Combine(chosen,"0000000000000000","5841086A","Headers","00000002");
+            Check(Directory.GetFiles(customHeaders).Length==1&&!Directory.EnumerateFileSystemEntries(chosen,"*.new-*",SearchOption.AllDirectories).Any()&&!Directory.EnumerateFileSystemEntries(chosen,"*.old-*",SearchOption.AllDirectories).Any(),"DLC import goes to the custom save folder without leftovers");
+            string documents=Path.Combine(work,"documents");Directory.CreateDirectory(documents);File.WriteAllText(Path.Combine(documents,"notes.txt"),"unrelated");
+            Check(string.Equals(game.ResolveUserData(documents),Path.Combine(documents,"Boom Boom Rocket Saves"),StringComparison.OrdinalIgnoreCase),"unrelated non-empty folder gets its own subfolder");
+            Reject(()=>game.ResolveUserData(Path.Combine(game.Resources,"elsewhere")),"save folder inside resources rejected");
+            Reject(()=>game.ResolveUserData(Path.Combine(chosen,"nested")),"save folder inside the current save folder rejected");
+            string synced=Path.Combine(work,"synced-saves");Directory.CreateDirectory(Path.Combine(synced,"5841086A"));File.WriteAllText(Path.Combine(synced,"5841086A","marker"),"synced");
+            game.SetUserData(synced,(p,s)=>{},CancellationToken.None);
+            Check(File.ReadAllText(Path.Combine(synced,"5841086A","marker"))=="synced"&&!Directory.Exists(Path.Combine(synced,"5841086A","profile")),"folder with existing saves is used as-is, never overwritten");
+            Directory.Move(synced,synced+"-offline");Check(!game.UserDataAvailable(),"missing custom save folder detected (drive unplugged)");
+            Reject(()=>game.Import(addon,true,(p,s)=>{},CancellationToken.None),"DLC import refused while the save folder is missing");Directory.Move(synced+"-offline",synced);
+            game.SetUserData(game.DefaultUserData,(p,s)=>{},CancellationToken.None);
+            Check(game.CustomUserData()==null&&!File.Exists(Path.Combine(game.Resources,"userdata-location.txt"))&&File.ReadAllText(Path.Combine(saves,"save"))=="save sentinel","default save folder restored with its saves");
             if(args.Length>2)foreach(string mode in new[]{"file","folder","drop-file","drop-folder","auto","multiple"})UiCase(work,original,args[2],mode);
             if(args.Length>2)foreach(string mode in new[]{"dlc-file","dlc-folder","dlc-drop-file","dlc-drop-folder"})UiCase(work,addon,args[2],mode);
             if(args.Length>2)foreach(string mode in new[]{"first-dlc","first-dlc-skip","game-then-dlc"})UiCase(work,original,args[2],mode);
