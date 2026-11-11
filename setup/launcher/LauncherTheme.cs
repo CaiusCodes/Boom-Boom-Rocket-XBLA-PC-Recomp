@@ -27,7 +27,7 @@ namespace Bbr.Setup {
             if(!string.IsNullOrEmpty(subtitle))using(var b=new SolidBrush(Color.FromArgb(221,247,255)))
             using(var f=new Font("Segoe UI",18,FontStyle.Regular,GraphicsUnit.Pixel))g.DrawString(subtitle,f,b,46,147);
             MinimalFirework(g,853,94);
-            using(var p=new Pen(Color.FromArgb(165,Cyan))){g.DrawLine(p,141,176,141,294);g.DrawLine(p,141,316,141,448);if(extrasSection)g.DrawLine(p,141,516,141,636);}
+            using(var p=new Pen(Color.FromArgb(165,Cyan))){g.DrawLine(p,141,176,141,294);g.DrawLine(p,141,316,141,448);if(extrasSection)g.DrawLine(p,141,512,141,658);}
             g.TranslateTransform(0,height-BaseHeight);DrawSkyline(g);
         }
         static void DrawField(Graphics g,RectangleF r) {
@@ -86,6 +86,42 @@ namespace Bbr.Setup {
             }
         }
 
+    }
+    // Extras row in the style of the setup's neon theme: a rounded tick box,
+    // a title, and a muted detail line underneath (or a cyan one for a path).
+    internal sealed class ExtraToggle : Control {
+        bool isChecked,hover;string detail="";bool detailAccent;
+        internal event EventHandler CheckedChanged;
+        internal ExtraToggle(string title,string detailText) {
+            SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.SupportsTransparentBackColor|ControlStyles.Selectable,true);
+            Text=title;detail=detailText;BackColor=Color.Transparent;Cursor=Cursors.Hand;TabStop=true;
+            Font=new Font("Segoe UI",10.5f);
+        }
+        internal bool Checked {get{return isChecked;}set{if(isChecked==value)return;isChecked=value;Invalidate();if(CheckedChanged!=null)CheckedChanged(this,EventArgs.Empty);}}
+        internal string Detail {get{return detail;}set{detail=value??"";Invalidate();}}
+        internal bool DetailAccent {get{return detailAccent;}set{detailAccent=value;Invalidate();}}
+        protected override void OnClick(EventArgs e){if(Enabled){Focus();Checked=!Checked;}base.OnClick(e);}
+        protected override void OnKeyDown(KeyEventArgs e){if(e.KeyCode==Keys.Space&&Enabled){Checked=!Checked;e.Handled=true;}base.OnKeyDown(e);}
+        protected override void OnMouseEnter(EventArgs e){hover=true;Invalidate();base.OnMouseEnter(e);}
+        protected override void OnMouseLeave(EventArgs e){hover=false;Invalidate();base.OnMouseLeave(e);}
+        protected override void OnGotFocus(EventArgs e){Invalidate();base.OnGotFocus(e);}
+        protected override void OnLostFocus(EventArgs e){Invalidate();base.OnLostFocus(e);}
+        protected override void OnEnabledChanged(EventArgs e){Invalidate();base.OnEnabledChanged(e);}
+        protected override void OnPaint(PaintEventArgs e) {
+            var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+            float unit=Height/38f,box=17*unit,top=2*unit;
+            Color edge=!Enabled?Color.FromArgb(70,LauncherTheme.Muted):isChecked||hover||Focused?LauncherTheme.Cyan:Color.FromArgb(110,135,160);
+            using(var path=LauncherTheme.Rounded(new RectangleF(1,top,box,box),3*unit)) {
+                using(var fill=new SolidBrush(isChecked?LauncherTheme.Cyan:Color.FromArgb(15,26,39)))g.FillPath(fill,path);
+                using(var pen=new Pen(edge,1.3f))g.DrawPath(pen,path);
+            }
+            if(isChecked)using(var pen=new Pen(Color.FromArgb(9,15,23),2.2f*unit){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})
+                g.DrawLines(pen,new[]{new PointF(1+box*.25f,top+box*.52f),new PointF(1+box*.43f,top+box*.7f),new PointF(1+box*.76f,top+box*.3f)});
+            int textX=(int)(30*unit);
+            TextRenderer.DrawText(g,Text,Font,new Rectangle(textX,0,Width-textX,(int)(20*unit)),Enabled?Color.White:LauncherTheme.Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+            using(var small=new Font("Segoe UI",9f))
+                TextRenderer.DrawText(g,detail,small,new Rectangle(textX,(int)(20*unit),Width-textX,(int)(18*unit)),detailAccent?LauncherTheme.Cyan:LauncherTheme.Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.PathEllipsis|TextFormatFlags.NoPrefix);
+        }
     }
     internal sealed class LauncherButton : Button {
         readonly Color accent;readonly bool primary;bool hover;

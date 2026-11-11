@@ -66,13 +66,13 @@ internal static class PortableLauncherTests {
                 var buttons=form.Controls.OfType<Button>().ToArray();
                 if(!buttons.First(b=>b.Text==(addon?"Browse DLC package":"Browse package")).Enabled)return;
                 if(mode=="file") {
-                    Check(form.Controls.OfType<CheckBox>().Count()==2&&form.Controls.OfType<CheckBox>().All(b=>!b.Checked),"setup extras are both opt-in by default");
+                    Check(form.Controls.OfType<ExtraToggle>().Count()==3&&form.Controls.OfType<ExtraToggle>().All(b=>!b.Checked),"setup extras (fullscreen, shortcut, save folder) are all opt-in by default");
                     using(var preview=new System.Drawing.Bitmap(form.Width,form.Height)){form.DrawToBitmap(preview,new System.Drawing.Rectangle(0,0,form.Width,form.Height));preview.Save(Path.Combine(work,"first-launch-extras.png"),System.Drawing.Imaging.ImageFormat.Png);}
                 }
                 selected=true;
                 try {
                     if(mode=="game-then-dlc") {
-                        form.Controls.OfType<CheckBox>().First(b=>b.Text=="Start in fullscreen").Checked=true;
+                        form.Controls.OfType<ExtraToggle>().First(b=>b.Text=="Start in fullscreen").Checked=true;
                         await form.SelectInput(package,false);
                         Check(game.Ready()&&!File.Exists(Path.Combine(root,"resources","launch-probe.txt")),"game-first import leaves setup open for optional DLC");
                         await form.SelectInput(Path.Combine(work,"dlc-package"),true);

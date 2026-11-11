@@ -16,7 +16,7 @@ namespace Bbr.Setup {
         readonly bool manage;
         readonly bool dlcOnly;
         // First-launch / Run Setup window: 100px taller for the Extras section.
-        const int ExtrasHeight=786,Shift=ExtrasHeight-686;
+        const int ExtrasHeight=790,Shift=ExtrasHeight-686;
         // Run Setup from the game's Settings: the first-launch window for an
         // installed game, so the package can be re-imported and Extras chosen.
         readonly bool rerun;
@@ -27,12 +27,12 @@ namespace Bbr.Setup {
         readonly Button file=new LauncherButton(LauncherTheme.Cyan,false),dlc=new LauncherButton(LauncherTheme.Cyan,false),skipDlc=new LauncherButton(LauncherTheme.Muted,false),cancel=new LauncherButton(LauncherTheme.Muted,false);
         readonly Label selectedDlc=new Label();
         readonly Button play=new LauncherButton(LauncherTheme.Pink,true);
-        readonly CheckBox fullscreen=new CheckBox(),desktopShortcut=new CheckBox();
+        readonly ExtraToggle fullscreen=new ExtraToggle("Start in fullscreen","Switch any time in Help & Options > Graphics."),
+            desktopShortcut=new ExtraToggle("Create desktop shortcut","Adds a Boom Boom Rocket icon to your desktop that opens this folder's game.");
         // "Keep saves in another folder" row: tick box, Choose folder, and a line
         // that always says where the saves actually are.
-        readonly CheckBox keepSaves=new CheckBox();
+        readonly ExtraToggle keepSaves=new ExtraToggle("Keep saves and user data in another folder","");
         readonly Button saveFolder=new LauncherButton(LauncherTheme.Muted,false);
-        readonly Label saveWhere=new Label();
         bool updatingSaveFolder;
         // Set when the player picks a save folder; applied when Play is clicked.
         // An empty string means "back to the default folder".
@@ -64,17 +64,16 @@ namespace Bbr.Setup {
             choices.BackColor=BackColor;choices.ForeColor=ForeColor;choices.Visible=false;choices.HorizontalScrollbar=true;
             choices.SelectedIndexChanged+=async(s,e)=>{if(!busy&&choices.SelectedItem!=null)await Import(((PackageChoice)choices.SelectedItem).Path,choiceDlc);};Controls.Add(choices);
             if(!manage) {
-                AddLabel("03",88,516,60,42,24,LauncherTheme.Cyan);
-                AddLabel("Extras (optional)",167,516,727,30,12,Color.White,true);
-                AddExtra(fullscreen,"Start in fullscreen",167,552,240);AddExtra(desktopShortcut,"Create desktop shortcut",447,552,260);
-                AddExtra(keepSaves,"Keep saves and user data in another folder",167,588,320);
+                AddLabel("03",88,512,60,42,24,LauncherTheme.Cyan);
+                AddLabel("Optional extras",167,512,170,30,12,Color.White,true);
+                AddLabel("Applied when you click Play.",340,517,300,24,9.5f,LauncherTheme.Muted);
+                AddExtra(fullscreen,167,548,727);AddExtra(desktopShortcut,167,586,727);AddExtra(keepSaves,167,624,520);
                 keepSaves.CheckedChanged+=(s,e)=>{if(!updatingSaveFolder)KeepSavesChanged();};
-                AddButton(saveFolder,"Choose folder",507,586,150);saveFolder.Height=34;saveFolder.Click+=(s,e)=>ChooseSaveFolder();
-                saveWhere.Location=new Point(185,620);saveWhere.Size=new Size(709,20);saveWhere.BackColor=Color.Transparent;saveWhere.AutoEllipsis=true;saveWhere.Font=new Font("Segoe UI",9);Controls.Add(saveWhere);
+                AddButton(saveFolder,"Choose folder",734,626,160);saveFolder.Height=34;saveFolder.Click+=(s,e)=>ChooseSaveFolder();
                 UpdateSaveFolder();
             }
-            status.BackColor=Color.Transparent;status.ForeColor=LauncherTheme.Muted;status.Location=new Point(85,manage?550:656);status.Size=new Size(813,26);Controls.Add(status);
-            progress.Location=new Point(85,manage?584:686);progress.Size=new Size(813,manage?13:8);progress.Visible=manage;Controls.Add(progress);
+            status.BackColor=Color.Transparent;status.ForeColor=LauncherTheme.Muted;status.Location=new Point(85,manage?550:668);status.Size=new Size(813,manage?26:24);Controls.Add(status);
+            progress.Location=new Point(85,manage?584:698);progress.Size=new Size(813,manage?13:8);progress.Visible=manage;Controls.Add(progress);
             AddButton(cancel,"Close",manage?798:653,manage?609:609+Shift,128);cancel.Click+=(s,e)=>Close();CancelButton=cancel;
             AddButton(play,"Play",798,manage?609:609+Shift,128);play.Visible=!manage;play.Enabled=false;
             play.Click+=async(s,e)=>{
@@ -96,7 +95,7 @@ namespace Bbr.Setup {
         protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);LauncherTheme.Paint(e.Graphics,ClientSize,dlcOnly?"D L C   I M P O R T":manage?"G A M E   F I L E S":"",!manage);}
         void AddLabel(string text,int x,int y,int width,int height,float size,Color color,bool bold=false){Controls.Add(new Label{Text=text,Location=new Point(x,y),Size=new Size(width,height),BackColor=Color.Transparent,ForeColor=color,Font=new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular)});}
         void AddButton(Button button,string text,int x,int y,int width) {button.Text=text;button.Location=new Point(x,y);button.Size=new Size(width,44);button.FlatStyle=FlatStyle.Flat;button.ForeColor=Color.FromArgb(42,219,255);Controls.Add(button);}
-        void AddExtra(CheckBox box,string text,int x,int y,int width){box.Text=text;box.Location=new Point(x,y);box.Size=new Size(width,30);box.BackColor=Color.Transparent;box.ForeColor=LauncherTheme.Muted;box.Cursor=Cursors.Hand;Controls.Add(box);}
+        void AddExtra(ExtraToggle toggle,int x,int y,int width){toggle.Location=new Point(x,y);toggle.Size=new Size(width,38);Controls.Add(toggle);}
         void SetBusy(bool value) {busy=value;bool ready=game.Ready();file.Enabled=!value&&(manage||rerun||!ready);choices.Enabled=dlc.Enabled=skipDlc.Enabled=fullscreen.Enabled=desktopShortcut.Enabled=keepSaves.Enabled=saveFolder.Enabled=!value;play.Enabled=!value&&pendingDlc==null&&ready;cancel.Text=value?"Cancel":"Close";if(!manage)progress.Visible=value;}
         void Report(int value,string text) {if(IsDisposed)return;BeginInvoke(new Action(()=>{progress.Value=Math.Max(0,Math.Min(100,value));status.Text=text;}));}
         async Task Run(Action<CancellationToken> operation,bool launch) {
@@ -126,8 +125,8 @@ namespace Bbr.Setup {
         void UpdateSaveFolder() {
             string shown=pendingUserData==null?game.CustomUserData():pendingUserData.Length==0?null:pendingUserData;
             updatingSaveFolder=true;keepSaves.Checked=shown!=null;updatingSaveFolder=false;
-            saveWhere.Text=shown==null?"Off: they stay in this folder (resources\\userdata).":shown;
-            saveWhere.ForeColor=shown==null?LauncherTheme.Muted:LauncherTheme.Cyan;
+            keepSaves.Detail=shown==null?"Off: they stay in this folder (resources\\userdata).":shown;
+            keepSaves.DetailAccent=shown!=null;
         }
         void KeepSavesChanged() {
             if(busy){UpdateSaveFolder();return;}
