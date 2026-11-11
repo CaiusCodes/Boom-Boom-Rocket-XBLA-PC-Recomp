@@ -69,10 +69,10 @@ namespace Bbr.Setup {
                 AddLabel("Applied when you click Play.",340,517,300,24,9.5f,LauncherTheme.Muted);
                 AddExtra(fullscreen,167,548,727);AddExtra(desktopShortcut,167,586,727);AddExtra(keepSaves,167,624,520);
                 keepSaves.CheckedChanged+=(s,e)=>{if(!updatingSaveFolder)KeepSavesChanged();};
-                AddButton(saveFolder,"Choose folder",734,626,160);saveFolder.Height=34;saveFolder.Click+=(s,e)=>ChooseSaveFolder();
+                AddButton(saveFolder,"Choose folder",734,618,160);saveFolder.Height=34;saveFolder.Click+=(s,e)=>ChooseSaveFolder();
                 UpdateSaveFolder();
             }
-            status.BackColor=Color.Transparent;status.ForeColor=LauncherTheme.Muted;status.Location=new Point(85,manage?550:668);status.Size=new Size(813,manage?26:24);Controls.Add(status);
+            status.BackColor=Color.Transparent;status.ForeColor=LauncherTheme.Muted;status.Location=manage?new Point(85,550):new Point(167,668);status.Size=manage?new Size(813,26):new Size(731,24);Controls.Add(status);
             progress.Location=new Point(85,manage?584:698);progress.Size=new Size(813,manage?13:8);progress.Visible=manage;Controls.Add(progress);
             AddButton(cancel,"Close",manage?798:653,manage?609:609+Shift,128);cancel.Click+=(s,e)=>Close();CancelButton=cancel;
             AddButton(play,"Play",798,manage?609:609+Shift,128);play.Visible=!manage;play.Enabled=false;
