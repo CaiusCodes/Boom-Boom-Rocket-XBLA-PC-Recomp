@@ -30,6 +30,9 @@ bbr_check_sdk_dependency_dirs()
 # Prevent assert/__FILE__ strings from disclosing the developer's checkout.
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_compile_options("-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=project/")
+    # SDK sources compiled into the game (e.g. share/rexglue/rex_app.cpp) can
+    # come from an SDK install outside the checkout; map that prefix too.
+    add_compile_options("-ffile-prefix-map=${BBR_SDK_PREFIX}/=sdk/")
 endif()
 
 include(generated/rexglue.cmake)
