@@ -60,6 +60,8 @@ int main() {
           multi[0]==L"C:\\Music\\b.mp3" && multi[1]==L"C:\\Music\\a.flac","file picker results list every chosen file");
     Check(bbr::IsVisualiserScreen("Ingame\\Hud_Visualiser.lua") && !bbr::IsVisualiserScreen("Ingame\\Hud.lua"),
           "music plays only on the Visualiser screen");
+    Check(bbr::music::EndsVisualiserVisit("Main\\MainMenu.lua") && bbr::music::EndsVisualiserVisit("Ingame\\Hud.lua") &&
+          !bbr::music::EndsVisualiserVisit("Ingame\\Pause.lua"),"menus end a Visualiser visit; its pause menu does not");
   }
   Check(bbr::TitlePromptId(0x2B,true,false)==0x16B &&
         bbr::TitlePromptId(0x2B,true,true)==0x2B,
@@ -233,6 +235,7 @@ int main() {
             key_for(bbr::text::kAspect4x3)=="IDS_PC_ASPECT_4X3" &&
             key_for(bbr::text::kRunSetup)=="IDS_PC_RUN_SETUP" &&
             key_for(bbr::text::kCheckUpdates)=="IDS_PC_CHECK_UPDATES" &&
+            key_for(bbr::text::kSelectMusic)=="IDS_PC_SELECT_MUSIC" &&
             std::find(keys.begin(),keys.end(),std::string(bbr::kGraphicsTitleKey))!=keys.end(),
             "graphics label IDs match their lines in PcStrings.txt");
     }

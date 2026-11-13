@@ -71,6 +71,12 @@ void ResampleToStereo48k(const float* input, size_t frames, uint32_t channels, u
   state.position = pos - double(frames);  // Relative to the next block; >= -1.
 }
 
+bool EndsVisualiserVisit(std::string_view screen) {
+  return screen.starts_with("Main\\") || screen.starts_with("Options\\") || screen.starts_with("Profile\\") ||
+         screen == "Ingame\\Hud.lua" || screen == "Ingame\\Hud_2p.lua" || screen == "Ingame\\Hud_Casual.lua" ||
+         screen.starts_with("Ingame\\GetReady");
+}
+
 std::vector<std::wstring> ParseMultiSelect(const wchar_t* buffer, size_t length) {
   std::vector<std::wstring> parts;
   size_t start = 0;
@@ -92,7 +98,8 @@ std::vector<std::wstring> ParseMultiSelect(const wchar_t* buffer, size_t length)
 namespace {
 
 std::atomic<uint32_t> g_callback{0};
-std::atomic<bool> g_visualiser{false};
+std::atomic<bool> g_visualiser{false};  // Hud_Visualiser is the current screen.
+std::atomic<bool> g_session{false};     // Music belongs to a Visualiser visit (incl. its pause menu).
 std::atomic<bool> g_picker_open{false};
 
 struct Player {
@@ -101,6 +108,7 @@ struct Player {
   std::thread thread;
   std::atomic<bool> stop{false};
   std::atomic<bool> running{false};
+  std::atomic<bool> paused{false};
   // Everything submitted for playback, kept for the capture callback.
   std::vector<float> history = std::vector<float>(size_t(kSampleRate) * 8 * 2);
   uint64_t written = 0;      // Frames written into history.
@@ -151,9 +159,19 @@ void PlayerMain(std::vector<std::wstring> playlist) {
       g_player.delivered = g_player.played = g_player.written;
       voice_base = g_player.written;
     }
+    bool voice_stopped = false;
     auto pump = [&](bool flush) {
       // Queue blocks while fewer than kBlocks-1 are waiting.
       while (!g_player.stop) {
+        // Paused game (pause menu): hold the song where it is.
+        if (g_player.paused != voice_stopped) {
+          voice_stopped = g_player.paused;
+          if (voice_stopped) voice->Stop(); else voice->Start();
+        }
+        if (voice_stopped) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(20));
+          continue;
+        }
         XAUDIO2_VOICE_STATE state{};
         voice->GetState(&state, 0);
         {
@@ -259,8 +277,9 @@ void StartPlayer() {
     std::lock_guard<std::mutex> lock(g_player.mutex);
     playlist = g_player.playlist;
   }
-  if (playlist.empty() || !g_visualiser) return;
+  if (playlist.empty() || !g_session) return;
   g_player.stop = false;
+  g_player.paused = !g_visualiser;
   g_player.running = true;
   g_player.thread = std::thread(PlayerMain, std::move(playlist));
 }
@@ -311,12 +330,23 @@ void SetCapture(uint32_t callback, bool enable) {
 }
 uint32_t CaptureCallback() { return g_callback; }
 
-void SetVisualiserActive(bool active) {
-  if (g_visualiser.exchange(active) == active) return;
-  REXLOG_CAT_INFO(rex::log::core(), "BBR: Visualiser screen {}", active ? "open" : "closed");
+void NoteScreen(std::string_view screen) {
+  const bool visualiser = screen == "Ingame\\Hud_Visualiser.lua";
+  if (g_session || visualiser) REXLOG_CAT_INFO(rex::log::core(), "BBR: Visualiser screen change: {}", screen);
+  g_visualiser = visualiser;
   std::lock_guard<std::mutex> control(g_control_mutex);
-  if (active) StartPlayer();  // Replays the last chosen music, if any.
-  else StopPlayer();
+  if (visualiser) {
+    if (!g_session.exchange(true)) StartPlayer();  // Replays the last chosen music, if any.
+    g_player.paused = false;
+  } else if (g_session) {
+    // Menus and the title end the visit; anything else (the pause menu) only pauses.
+    if (EndsVisualiserVisit(screen)) {
+      g_session = false;
+      StopPlayer();
+    } else {
+      g_player.paused = true;
+    }
+  }
 }
 bool VisualiserActive() { return g_visualiser; }
 
@@ -337,6 +367,12 @@ void PollSelectMusic() {
   if (!pressed || g_picker_open.exchange(true)) return;
   std::thread(OpenPicker, window).detach();
 }
+
+void RequestSelectMusic() {
+  if (!g_session || g_picker_open.exchange(true)) return;
+  std::thread(OpenPicker, GameWindow()).detach();
+}
+bool InVisualiserVisit() { return g_session; }
 
 size_t TakePlayedChunks(float* out, size_t max_chunks) {
   std::lock_guard<std::mutex> lock(g_player.mutex);
@@ -361,7 +397,9 @@ size_t TakePlayedChunks(float* out, size_t max_chunks) {
 #else
 void SetCapture(uint32_t, bool) {}
 uint32_t CaptureCallback() { return 0; }
-void SetVisualiserActive(bool) {}
+void NoteScreen(std::string_view) {}
+void RequestSelectMusic() {}
+bool InVisualiserVisit() { return false; }
 bool VisualiserActive() { return false; }
 void PollSelectMusic() {}
 size_t TakePlayedChunks(float*, size_t) { return 0; }

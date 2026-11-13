@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace bbr::music {
@@ -27,8 +28,13 @@ inline constexpr uint32_t kMaxChunksPerFrame = 16;  // Catch up at most ~85 ms a
 // Game side (any thread).
 void SetCapture(uint32_t callback, bool enable);
 uint32_t CaptureCallback();
-void SetVisualiserActive(bool active);
-bool VisualiserActive();
+// Every screen load. Music plays on the Visualiser, pauses on its pause menu
+// and stops when the player goes back to the menus.
+void NoteScreen(std::string_view screen);
+bool VisualiserActive();       // The Visualiser itself is on screen.
+bool InVisualiserVisit();     // On the Visualiser or its pause menu.
+// Pause menu Select Music, the intro prompt, or X: opens the file picker.
+void RequestSelectMusic();
 // X pressed on the Visualiser: opens the file picker (once at a time).
 void PollSelectMusic();
 // Up to max_chunks chunks of kChunkFloats host-endian floats that have been played.
@@ -47,5 +53,7 @@ void ResampleToStereo48k(const float* input, size_t frames, uint32_t channels, u
                          Resampler& state, std::vector<float>& out);
 // Splits an OFN_ALLOWMULTISELECT result: "dir\0file1\0file2\0\0" or "path\0\0".
 std::vector<std::wstring> ParseMultiSelect(const wchar_t* buffer, size_t length);
+// Screens that end a Visualiser visit (menus, title, other game modes).
+bool EndsVisualiserVisit(std::string_view screen);
 
 }  // namespace bbr::music

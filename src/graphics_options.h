@@ -67,6 +67,7 @@ inline constexpr uint32_t kAspect4x3 = 0x181;
 // PcStrings.txt so later IDs do not move. 0x185 is IDS_PCGRAPH.
 inline constexpr uint32_t kRunSetup = 0x186;
 inline constexpr uint32_t kCheckUpdates = 0x187;
+inline constexpr uint32_t kSelectMusic = 0x188;  // Visualiser pause menu.
 }  // namespace text
 
 struct GraphicsChoice {

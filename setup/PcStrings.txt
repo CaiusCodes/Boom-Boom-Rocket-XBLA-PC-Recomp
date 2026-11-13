@@ -105,3 +105,4 @@ IDS_PC_ASPECT_32X9 = 32:9 (Restart)
 IDS_PCGRAPH = Graphics
 IDS_PC_RUN_SETUP = Run Setup
 IDS_PC_CHECK_UPDATES = Check for Updates
+IDS_PC_SELECT_MUSIC = Select Music

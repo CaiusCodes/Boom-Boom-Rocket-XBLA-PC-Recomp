@@ -89,7 +89,7 @@
     {
       "file": "boom_boom_rocket_recomp.1.cpp",
       "rawSha256": "6D4B8F50C370CA6A12D12ED6CFADC68A390D04D234CD062129B9ADF21BFFC504",
-      "patchedSha256": "8A94B00747DF2355A3B10AD0A5EFAF967C30B2B3279B1304A1150FE2D3D8F7A7",
+      "patchedSha256": "2D0FC578D7C7E179A56A87C4DA99655CBA30E7A08610DA38D44F519364B3205D",
       "edits": [
         {
           "index": 1,
@@ -167,7 +167,7 @@
             "    // PC port menu patches. Both the main and pause menus have seven parsed",
             "    // descriptors, so identify them by their exact text-ID layout before",
             "    // changing either list.",
-            "    if (REX_LOAD_U32(ctx.r31.u32 + 696) == 7) {",
+            "    { void BBR_VisualiserPauseMenu(PPCContext&, uint8_t*); BBR_VisualiserPauseMenu(ctx, base); } if (REX_LOAD_U32(ctx.r31.u32 + 696) == 7) {",
             "        uint32_t bbr_items = REX_LOAD_U32(ctx.r31.u32 + 692);",
             "",
             "        // Main menu: Single Player, Multiplayer, Leaderboards,",
@@ -284,7 +284,7 @@
     {
       "file": "boom_boom_rocket_recomp.2.cpp",
       "rawSha256": "11A1D46ADBBA54388F2CC0268EDEBB40FAD09A8C495ADAE7A0F200F9821AEFF7",
-      "patchedSha256": "D36E5DB98C23C5CE40ED3A2A118A2C0D907D223E1ED1B6208B384EAD690F5676",
+      "patchedSha256": "59B49B8095B6EBBC7B9E931EC2125F7B019E00A52C4D3688497356C06346FA51",
       "edits": [
         {
           "index": 1,
@@ -1032,7 +1032,7 @@
             "                if(auto value=g_bbr_rocket_edit.Save()) BBR_SaveRocketLabels(g_bbr_rocket_slot,*value);",
             "            }",
             "        }",
-            "        if (g_bbr_calibration_spinner != 0 && !REX_LOAD_U8(0x821A1D0D)) {",
+            "        if (BBR_VisualiserMenuAction(ctx, base)) return; if (g_bbr_calibration_spinner != 0 && !REX_LOAD_U8(0x821A1D0D)) {",
             "            const std::string_view action(reinterpret_cast<const char*>(base+ctx.r4.u32));",
             "            if (action == \"BUTTON_X\") {",
             "                BBR_SetCalibrationSelection(ctx,base,0);",

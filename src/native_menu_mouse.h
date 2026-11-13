@@ -46,9 +46,16 @@ bool BBR_HideControllerHint(uint8_t* base,uint32_t object) {
     return hint && !BBR_InPopupList(base,object);
 }
 static uint32_t g_bbr_popup_text=0,g_bbr_popup_matrix=0;
+// Button prompts inside a message box that a click can press: B prompts go back,
+// Select music opens the file picker, the rest confirm (A).
+static bool BbrBackPrompt(uint32_t id) {return id==0x62 || id==0x63 || id==0x64 || id==0x90;}
+static bool BbrClickablePrompt(uint32_t id) {
+    return BbrBackPrompt(id) || (id>=0x5F && id<=0x61) || id==0x67 || id==0x8F || id==0x91 ||
+        id==0xB7 || id==0xCF || id==0x100 || id==0x111;
+}
 void BBR_BeginPopupText(uint8_t* base,uint32_t object,uint32_t matrix) {
     const uint32_t id=REX_LOAD_U32(object+752);
-    g_bbr_popup_text=(id==0x62 || id==0x100) && BBR_InPopupList(base,object)?object:0;
+    g_bbr_popup_text=BbrClickablePrompt(id) && BBR_InPopupList(base,object)?object:0;
     g_bbr_popup_matrix=matrix;
 }
 void BBR_EndPopupText() {g_bbr_popup_text=0;}
@@ -92,7 +99,10 @@ static void BBR_ClearMouseState() {
 }
 static void BBR_MouseUiFrame(PPCContext& ctx,uint8_t* base,uint32_t manager) {
     auto rows=std::move(g_bbr_mouse_rows);g_bbr_mouse_rows.clear();
-    if(bbr::gameplay_screen_active.load() || bbr::overlay_captures_input.load()) {
+    // Gameplay keeps the mouse for itself, except for message boxes and pause
+    // menus over it (modal) and the Visualiser, which has no mouse controls.
+    if((bbr::gameplay_screen_active.load() && !REX_LOAD_U8(0x821A1D0D) &&
+        !bbr::visualiser_screen_active.load()) || bbr::overlay_captures_input.load()) {
         BBR_ClearMouseState();return;
     }
     // Validate against the current live list, including modal popups. A deleted
@@ -150,7 +160,10 @@ static void BBR_MouseUiFrame(PPCContext& ctx,uint8_t* base,uint32_t manager) {
         sub_820A3808(ctx,base);ctx=saved;
     };
     if(target->type==1) {
-        if(g_bbr_mouse_pending.click) action(target->index==0x62?0x820049AC:0x820049B8);
+        if(g_bbr_mouse_pending.click) {
+            if(target->index==0x111) bbr::music::RequestSelectMusic();
+            else action(BbrBackPrompt(target->index)?0x820049AC:0x820049B8);
+        }
     } else if(target->type==2) {
         const uint32_t items=REX_LOAD_U32(object+692),count=REX_LOAD_U32(object+696);
         if(!items || target->index>=count || !REX_LOAD_U8(items+target->index*116+112)) {

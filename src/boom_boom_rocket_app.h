@@ -1201,7 +1201,8 @@ class BoomBoomRocketApp : public rex::ReXApp {
         L"IDS_PC_ASPECT_32X9 = 32:9 (Restart)\r\n"
         L"IDS_PCGRAPH = Graphics\r\n"
         L"IDS_PC_RUN_SETUP = Run Setup\r\n"
-        L"IDS_PC_CHECK_UPDATES = Check for Updates";
+        L"IDS_PC_CHECK_UPDATES = Check for Updates\r\n"
+        L"IDS_PC_SELECT_MUSIC = Select Music";
 
     for (const wchar_t* language_file : language_files) {
       const auto ini_path =
@@ -1279,7 +1280,10 @@ class BoomBoomRocketApp : public rex::ReXApp {
           {L"IDS_VISUALISER_INFO = Play music from your Xbox 360 hard-drive and enjoy a synchronised fireworks display",
            L"IDS_VISUALISER_INFO = Play music files from your PC and enjoy a synchronised fireworks display"},
           {L"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Press the ~~{J}~~ button to select music tracks to play to a spectacular firework show.",
-           L"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Press X on your keyboard or controller to choose music files from your PC for a spectacular firework show."},
+           L"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Choose Select Music here or in the pause menu to play music files from your PC to a spectacular firework show."},
+          // Wording from an earlier test build of this change.
+          {L"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Press X on your keyboard or controller to choose music files from your PC for a spectacular firework show.",
+           L"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Choose Select Music here or in the pause menu to play music files from your PC to a spectacular firework show."},
           {L"IDS_CHOOSE_J_TRACK = ~~{J}~~ Select music", L"IDS_CHOOSE_J_TRACK = ~~{X}~~ Select music"},
       };
       for (const auto& [from, to] : kVisualiserText) {
