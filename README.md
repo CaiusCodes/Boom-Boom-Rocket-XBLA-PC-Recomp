@@ -2,7 +2,7 @@
 
 A native Windows PC port of **Boom Boom Rocket**, the Xbox Live Arcade rhythm game by Bizarre Creations, built using [ReXGlue](https://github.com/rexglue/rexglue-sdk) static recompilation.
 
-Play in **windowed or fullscreen up to 4K**, in 16:9 or 4:3, with render scaling, FSR 1 / CAS upscaling, keyboard and mouse controls, the Boom Boom Rock Pack DLC, and a Visualizer that sets off fireworks to **your own music**. No emulator required.
+Play at up to 4K resolution with keyboard and mouse or Xbox controllers, enhanced graphics, DLC support and a Visualizer that creates fireworks to your own music. No emulator required.
 
 **Free and open-source.**
 
@@ -20,12 +20,11 @@ tip me on [Ko-fi](https://ko-fi.com/caiuscodes).
 
 **[Download the latest release](https://github.com/CaiusCodes/Boom-Boom-Rocket-XBLA-PC-Recomp/releases)**
 
-1. Download the latest ZIP and extract the whole folder somewhere writable (not Program Files).
+1. Download and extract the ZIP to a writable folder.
 2. Run `Boom Boom Rocket.exe`.
-3. Select your Boom Boom Rocket XBLA package using **Browse package**, drag and drop it onto the window, or place it alongside the executable for automatic detection. Packages are often extensionless; don't pick a ZIP or `default.xex`.
+3. Select your Boom Boom Rocket XBLA package, or drag and drop it into the setup window. The package is usually extensionless, not a ZIP or `default.xex`.
 4. Optionally add the **Boom Boom Rock Pack DLC** with **Browse DLC (optional)**.
-5. Choose your extras: start in fullscreen, create a desktop shortcut, and an optional folder of your own for saves and user data.
-6. Click **Play**.
+5. Click **Play**.
 
 ![Setup window](docs/screenshots/setup.png)
 
@@ -33,12 +32,12 @@ After setup, simply run `Boom Boom Rocket.exe` to play. Your original game packa
 
 **To reopen setup:** select **Help & Options → Settings → Run Setup**. It closes the game, lets you re-import your package, add DLC or change extras, and **Play** takes you back in. (`"Boom Boom Rocket.exe" --manage` also works.)
 
-The installation is portable, with imported game files, saves, settings and DLC stored inside the game folder under `resources\`. No administrator access or registry changes are needed. Saves and user data can be kept in another folder instead (another drive or a synced folder): tick **Keep saves and user data in another folder** in setup. Your existing saves are copied there and the old folder is kept as a backup.
+The installation is portable, with game files, saves and settings stored in `resources\`. You can also choose a separate folder for saves and user data.
 
 ### System Requirements
 
 - Windows 10 or 11 (64-bit)
-- AVX2-capable CPU (Intel 4th-gen Core "Haswell" / AMD Ryzen or newer); the launcher tells you if your CPU is too old
+- CPU usually 2014 or newer AVX2 support (Intel 4th-gen Core / AMD Ryzen or newer)
 - DirectX 12 graphics card, with automatic Vulkan fallback when no DirectX 12 GPU is found
 - Integrated graphics supported, with low-end friendly defaults out of the box
 - .NET Framework 4.8 (included with Windows 10 and 11)
@@ -48,20 +47,18 @@ The installation is portable, with imported game files, saves, settings and DLC 
 
 ### Graphics & Performance
 
-- **Native PC Rendering:** DirectX 12 with automatic Vulkan fallback
 - **Up to 4K resolution** with fullscreen and windowed modes
 - **V-Sync** and optional FPS counter
 - **Aspect Ratio:** 16:9 (default) or 4:3, switching live
 - **Render Scale:** 1x, 2x or 3x
 - **FSR 1 and CAS** upscaling, **FXAA** anti-aliasing and anisotropic texture filtering
-- Every option lives on the in-game **Help & Options → Graphics** page and applies without a restart
 
 ![Graphics page](docs/screenshots/graphics.png)
 
 ### Controls & Quality of Life
 
-- Full **keyboard and mouse** support, including mouse selection in menus and mouse-wheel scrolling on song lists
-- **Xbox controller** support, with automatic controller or keyboard rocket labels (or pick your own)
+- Full **keyboard and mouse** support
+- **Xbox controller** support
 - Native PC settings menus inside the game's own Help & Options
 - Manual **Timing Calibration** to match your display and audio latency
 - **Visualizer with your own music:** pick MP3, WAV, FLAC, WMA or AAC/M4A files from your PC and the fireworks follow the song
@@ -89,12 +86,6 @@ The installation is portable, with imported game files, saves, settings and DLC 
 | Mouse Wheel | Scroll song lists |
 | X on the Visualizer | Choose music files from your PC |
 
-The full keyboard and gamepad layouts are shown in-game under **Help & Options → Keyboard Controls** and **Gamepad Controls**. Without a controller the title screen says *Press Any Key*, and controller button hints are hidden.
-
-In Settings, left click cycles a value, E or A saves, and right click or Esc goes back.
-
-To change your player name, go to **Help & Options → Settings → Player Name**. Left and right pick a name from the built-in list. Press E or A, or click the row, to type your own (up to 15 letters, numbers, spaces, `-` or `_`). Enter saves it, and Esc or B cancels.
-
 ## Improvements & Fixes
 
 Alongside the PC enhancements, several console-only features have been reworked for PC:
@@ -119,7 +110,6 @@ Older installations using a separate setup executable and `Game` folder are impo
 
 - Windows only.
 - Only the supported Boom Boom Rocket XBLA build (Title ID `5841086A`) is accepted. The launcher checks the game executable's SHA-256: `B1BC45589CEC79E375E23FC48C122FA5902A2DFD6E3C9C765064DCD9E1A8709B`.
-- Xbox Live, online multiplayer, leaderboards, the achievements screen and the Marketplace are unavailable.
 - Local two-player is experimental; controller hot-plugging and long sessions need more testing.
 - Windows SmartScreen may warn about the unsigned executable.
 
