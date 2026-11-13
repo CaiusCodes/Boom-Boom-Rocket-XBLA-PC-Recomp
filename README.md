@@ -2,7 +2,7 @@
 
 A native Windows PC port of **Boom Boom Rocket**, the Xbox Live Arcade rhythm game by Bizarre Creations, built using [ReXGlue](https://github.com/rexglue/rexglue-sdk) static recompilation.
 
-Play in **windowed or fullscreen up to 4K**, in 16:9 or 4:3, with render scaling, FSR 1 / CAS upscaling, keyboard and mouse controls, the Boom Boom Rock Pack DLC, and a Visualiser that sets off fireworks to **your own music**. No emulator required.
+Play in **windowed or fullscreen up to 4K**, in 16:9 or 4:3, with render scaling, FSR 1 / CAS upscaling, keyboard and mouse controls, the Boom Boom Rock Pack DLC, and a Visualizer that sets off fireworks to **your own music**. No emulator required.
 
 **Free and open-source.**
 
@@ -55,6 +55,8 @@ The installation is portable, with imported game files, saves, settings and DLC 
 - **FSR 1 and CAS** upscaling, **FXAA** anti-aliasing and anisotropic texture filtering
 - Every option lives on the in-game **Help & Options → Graphics** page and applies without a restart
 
+![Graphics page](docs/screenshots/graphics.png)
+
 ![Single-player gameplay](docs/screenshots/gameplay.png)
 
 ### Controls & Quality of Life
@@ -63,12 +65,14 @@ The installation is portable, with imported game files, saves, settings and DLC 
 - **Xbox controller** support, with automatic controller or keyboard rocket labels (or pick your own)
 - Native PC settings menus inside the game's own Help & Options
 - Manual **Timing Calibration** to match your display and audio latency
-- **Visualiser with your own music:** pick MP3, WAV, FLAC, WMA or AAC/M4A files from your PC and the fireworks follow the song
+- **Visualizer with your own music:** pick MP3, WAV, FLAC, WMA or AAC/M4A files from your PC and the fireworks follow the song
 - **Boom Boom Rock Pack DLC** import during setup, or later from **Download Content** on the main menu
 - Built-in update checker
 - Portable installation, with an optional separate folder for saves and user data
 
 ![Main menu](docs/screenshots/main-menu.png)
+
+![Game modes](docs/screenshots/game-mode.png)
 
 ### Multiplayer
 
@@ -88,11 +92,13 @@ The installation is portable, with imported game files, saves, settings and DLC 
 | B, Backspace or Right Click | B / Back |
 | X, Y | X and Y buttons |
 | Mouse Wheel | Scroll song lists |
-| X on the Visualiser | Choose music files from your PC |
+| X on the Visualizer | Choose music files from your PC |
 
 The full keyboard and gamepad layouts are shown in-game under **Help & Options → Keyboard Controls** and **Gamepad Controls**. Without a controller the title screen says *Press Any Key*, and controller button hints are hidden.
 
 In Settings, left click cycles a value, E or A saves, and right click or Esc goes back.
+
+![Help & Options](docs/screenshots/help-options.png)
 
 ![Settings](docs/screenshots/settings.png)
 
@@ -100,7 +106,7 @@ In Settings, left click cycles a value, E or A saves, and right click or Esc goe
 
 Alongside the PC enhancements, several console-only features have been reworked for PC:
 
-- The Visualiser reads music files from your PC instead of the Xbox 360 music player.
+- The Visualizer reads music files from your PC instead of the Xbox 360 music player.
 - The profile welcome message and first-play rocket chooser are skipped, while profile saves are kept.
 - Rocket labels and menu text show keyboard or controller prompts to match how you play.
 - Message boxes and menus can be used with the mouse.
