@@ -107,7 +107,7 @@ class BbrKeyboardDriver final : public rex::input::InputDriver,
   void OnMouseDown(rex::ui::MouseEvent& e) override {
     if(alternate_) return;
     if(MouseKey(e)==1 && bbr::mouse_menu_active.load() &&
-       !bbr::gameplay_screen_active.load()) {
+       (!bbr::gameplay_screen_active.load() || bbr::mouse_menu_over_gameplay.load())) {
       if(is_active() && attached_) bbr::PublishMenuMouse(bbr::ToMenuPoint(float(e.x()),float(e.y()),
         float(attached_->GetActualPhysicalWidth()),float(attached_->GetActualPhysicalHeight()),bbr::visible_aspect.load(std::memory_order_relaxed)),true);
       return; // Select the pointed row on the guest thread BEFORE confirming.

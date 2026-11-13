@@ -55,7 +55,10 @@ static bool BbrClickablePrompt(uint32_t id) {
 }
 void BBR_BeginPopupText(uint8_t* base,uint32_t object,uint32_t matrix) {
     const uint32_t id=REX_LOAD_U32(object+752);
-    g_bbr_popup_text=BbrClickablePrompt(id) && BBR_InPopupList(base,object)?object:0;
+    // The Visualiser's intro box is part of its screen, not a modal popup.
+    g_bbr_popup_text=BbrClickablePrompt(id) && (BBR_InPopupList(base,object) ||
+        bbr::visualiser_screen_active.load())?object:0;
+    if(bbr::music::InVisualiserVisit()) BBR_LogVisualiserText(base,object,id);
     g_bbr_popup_matrix=matrix;
 }
 void BBR_EndPopupText() {g_bbr_popup_text=0;}
@@ -101,8 +104,10 @@ static void BBR_MouseUiFrame(PPCContext& ctx,uint8_t* base,uint32_t manager) {
     auto rows=std::move(g_bbr_mouse_rows);g_bbr_mouse_rows.clear();
     // Gameplay keeps the mouse for itself, except for message boxes and pause
     // menus over it (modal) and the Visualiser, which has no mouse controls.
-    if((bbr::gameplay_screen_active.load() && !REX_LOAD_U8(0x821A1D0D) &&
-        !bbr::visualiser_screen_active.load()) || bbr::overlay_captures_input.load()) {
+    const bool over_gameplay=bbr::gameplay_screen_active.load() &&
+        (REX_LOAD_U8(0x821A1D0D) || bbr::visualiser_screen_active.load());
+    bbr::mouse_menu_over_gameplay.store(over_gameplay);
+    if((bbr::gameplay_screen_active.load() && !over_gameplay) || bbr::overlay_captures_input.load()) {
         BBR_ClearMouseState();return;
     }
     // Validate against the current live list, including modal popups. A deleted

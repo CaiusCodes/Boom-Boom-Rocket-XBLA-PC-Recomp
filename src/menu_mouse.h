@@ -41,6 +41,9 @@ inline MenuPoint ToMenuPoint(float x,float y,float width,float height,float visi
 }
 struct MenuMouseEvent { MenuPoint point; bool dirty=false,click=false; };
 inline std::atomic<bool> mouse_menu_active{false};
+// Set by the guest UI frame: a message box or the Visualiser is on a gameplay
+// screen, so a left click there presses its buttons instead of acting as A.
+inline std::atomic<bool> mouse_menu_over_gameplay{false};
 inline std::mutex menu_mouse_mutex;
 inline MenuMouseEvent menu_mouse_event;
 inline int menu_wheel_delta=0;
