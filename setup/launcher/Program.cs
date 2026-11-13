@@ -19,7 +19,7 @@ namespace Bbr.Launcher {
                 AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling",false);
                 AppContext.SetSwitch("Switch.System.IO.BlockLongPaths",false);
                 var game=new PortableGame(AppDomain.CurrentDomain.BaseDirectory);
-                bool manage=false,dlcOnly=false,setup=false;string input=null;
+                bool manage=false,dlcOnly=false,setup=false;string input=null;Process runningGame=null;
                 foreach(string arg in args) {
                     if(arg=="--manage")manage=true;
                     else if(arg=="--dlc"){manage=true;dlcOnly=true;}
@@ -30,6 +30,14 @@ namespace Bbr.Launcher {
                             if(!string.Equals(process.MainModule.FileName,Path.Combine(game.Resources,"boom_boom_rocket.exe"),StringComparison.OrdinalIgnoreCase))throw new IOException("Not this installation's game process.");
                             if(!process.WaitForExit(30000))throw new IOException("The game is still closing. Open Manage Game Files again after it closes.");
                         }}catch(ArgumentException){} // Game already exited before launcher started.
+                    }else if(arg.StartsWith("--game-pid=")) {
+                        // Download Content: the game stays open behind the DLC window and is
+                        // only closed once a package is chosen, so Close returns to the game.
+                        int pid;if(!int.TryParse(arg.Substring(11),out pid))throw new ArgumentException("Invalid game process.");
+                        try {
+                            runningGame=Process.GetProcessById(pid);
+                            if(!string.Equals(runningGame.MainModule.FileName,Path.Combine(game.Resources,"boom_boom_rocket.exe"),StringComparison.OrdinalIgnoreCase)){runningGame.Dispose();throw new IOException("Not this installation's game process.");}
+                        }catch(ArgumentException){runningGame=null;} // Game already exited.
                     }else if(input==null&&(File.Exists(arg)||Directory.Exists(arg)))input=arg;
                     else throw new ArgumentException("Use Boom Boom Rocket.exe [package-or-folder], --setup or --manage.");
                 }
@@ -44,7 +52,7 @@ namespace Bbr.Launcher {
                     setup=true;notice="Your save folder is not available: "+game.CustomUserData()+". Reconnect its drive, or change Save folder, then click Play.";
                 }
                 Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new ImportForm(game,manage,input,dlcOnly,setup&&!manage){Notice=notice});return 0;
+                Application.Run(new ImportForm(game,manage,input,dlcOnly,setup&&!manage){Notice=notice,RunningGame=runningGame});return 0;
             } catch(Exception error) {
                 MessageBox.Show(error.Message,"Boom Boom Rocket",MessageBoxButtons.OK,MessageBoxIcon.Error);
                 return 1;

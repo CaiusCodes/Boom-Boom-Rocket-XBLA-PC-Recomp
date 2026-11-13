@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace Bbr.Setup {
     internal sealed class ImportForm : Form {
@@ -39,6 +41,10 @@ namespace Bbr.Setup {
         string pendingUserData;
         // Shown instead of the usual ready text, e.g. when the save folder is missing.
         internal string Notice;
+        // Download Content: the game, still open behind this window until a package is chosen.
+        internal Process RunningGame;
+        bool GameOpen{get{try{return RunningGame!=null&&!RunningGame.HasExited;}catch(InvalidOperationException){return false;}}}
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
         string pendingDlc;
         CancellationTokenSource cancellation;
         bool busy,closeRequested,choiceDlc;
@@ -95,7 +101,8 @@ namespace Bbr.Setup {
             DragEnter+=(s,e)=>{e.Effect=!busy&&e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;};
             DragDrop+=async(s,e)=>{var paths=e.Data.GetData(DataFormats.FileDrop) as string[];if(paths==null)return;if(paths.Length!=1){status.Text="Drop one package or folder at a time.";return;}await SelectInput(paths[0],dlcOnly,true);};
             FormClosing+=(s,e)=>{if(busy){e.Cancel=true;closeRequested=true;cancellation.Cancel();status.Text="Cancelling safely...";}};
-            Shown+=async(s,e)=>await Initialize();ResumeLayout(true);
+            Shown+=async(s,e)=>{if(GameOpen){TopMost=true;Activate();TopMost=false;}await Initialize();};
+            FormClosed+=(s,e)=>ReturnToGame();ResumeLayout(true);
         }
         // Windows scaling has already grown the window by now. At 150% or more on a
         // 1080p or smaller screen it can end up taller than the screen, and Windows
@@ -139,7 +146,7 @@ namespace Bbr.Setup {
             finally {SetBusy(false);cancellation.Dispose();if(closeRequested)Close();}
         }
         async Task Initialize() {
-            await Run(token=>game.Prepare(Report,token),false);
+            // With the game still open its files are in use; Prepare runs after it closes.
             if(IsDisposed||closeRequested)return;
             if(Notice!=null&&!manage){status.Text=Notice;if(game.Ready())return;}
             if(!manage&&game.Ready()){status.Text=rerun?"Game ready. Re-import your package, add DLC or choose Extras, or click Play. Saves and settings are kept.":"Game ready. Add optional DLC, or click Play to start.";return;}
@@ -154,6 +161,21 @@ namespace Bbr.Setup {
                     if(stream!=null)return new Icon(stream);
             }catch(ArgumentException){}
             try {return Icon.ExtractAssociatedIcon(Application.ExecutablePath);}catch{return null;}
+        }
+        // Only now that a valid package is chosen: close the game normally (it saves
+        // and shuts down as if closed from its window), then import and restart it.
+        void CloseRunningGame(CancellationToken token) {
+            Report(5,"Closing the game to add the DLC...");
+            RunningGame.Refresh();RunningGame.CloseMainWindow();
+            for(int waited=0;!RunningGame.WaitForExit(250);waited+=250) {
+                token.ThrowIfCancellationRequested();
+                if(waited>=30000)throw new IOException("The game is still closing. Try again in a moment.");
+            }
+        }
+        // Closed without importing: put the still-running game back in front.
+        void ReturnToGame() {
+            if(!GameOpen)return;
+            try {RunningGame.Refresh();if(RunningGame.MainWindowHandle!=IntPtr.Zero)SetForegroundWindow(RunningGame.MainWindowHandle);}catch(InvalidOperationException){}
         }
         void UpdateSaveFolder() {
             string shown=pendingUserData==null?game.CustomUserData():pendingUserData.Length==0?null:pendingUserData;
@@ -219,6 +241,7 @@ namespace Bbr.Setup {
                 return;
             }
             await Run(token=>{
+                if(GameOpen){PortableGame.ValidatePackage(path,addon);CloseRunningGame(token);game.Prepare(Report,token);}
                 game.Import(path,addon,Report,token);
                 if(!addon&&pendingDlc!=null){game.Import(pendingDlc,true,Report,token);pendingDlc=null;}
             },true);

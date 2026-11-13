@@ -52,7 +52,9 @@ class BoomBoomRocketApp : public rex::ReXApp {
   inline static bool dlc_installed_ = false;
   // Opens the portable root launcher with these arguments, then closes the game
   // normally; the launcher waits for this process to exit before it imports.
-  static void OpenLauncher(const wchar_t* arguments_prefix, const wchar_t* caption) {
+  // With keep_open the game stays running and the launcher closes it only once
+  // there is something to import, so cancelling returns straight to the game.
+  static void OpenLauncher(const wchar_t* arguments_prefix, const wchar_t* caption, bool keep_open = false) {
     auto* app = current_instance_;
     if (!app || !app->window()) return;
     wchar_t module[MAX_PATH]{};
@@ -63,12 +65,12 @@ class BoomBoomRocketApp : public rex::ReXApp {
       MessageBoxW(hwnd,L"Use the complete single-launcher portable build for this option.",caption,MB_OK|MB_ICONINFORMATION);
       return;
     }
-    const std::wstring arguments = std::wstring(arguments_prefix) + L" --wait-pid=" + std::to_wstring(GetCurrentProcessId());
+    const std::wstring arguments = std::wstring(arguments_prefix) + (keep_open ? L" --game-pid=" : L" --wait-pid=") + std::to_wstring(GetCurrentProcessId());
     if (reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",launcher.c_str(),arguments.c_str(),launcher.parent_path().c_str(),SW_SHOWNORMAL))<=32) {
       MessageBoxW(hwnd,L"Could not open the portable launcher.",caption,MB_OK|MB_ICONERROR);
       return;
     }
-    PostMessageW(hwnd,WM_CLOSE,0,0); // Normal runtime shutdown; manager waits for exit.
+    if (!keep_open) PostMessageW(hwnd,WM_CLOSE,0,0); // Normal runtime shutdown; manager waits for exit.
   }
 
   static void OpenDlcImporter() {
@@ -79,7 +81,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
       MessageBoxW(hwnd,L"Boom Boom Rock Pack DLC is already installed.",L"Download Content",MB_OK|MB_ICONINFORMATION);
       return;
     }
-    OpenLauncher(L"--dlc",L"Download Content");
+    OpenLauncher(L"--dlc",L"Download Content",true);
   }
 
   // Settings > Run Setup: the first-launch setup window again (re-import the
