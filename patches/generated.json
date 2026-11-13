@@ -284,7 +284,7 @@
     {
       "file": "boom_boom_rocket_recomp.2.cpp",
       "rawSha256": "11A1D46ADBBA54388F2CC0268EDEBB40FAD09A8C495ADAE7A0F200F9821AEFF7",
-      "patchedSha256": "PENDING",
+      "patchedSha256": "DFFED5B15E5FDBCC8A2487DE541F7E0A2C7B33902FA7C6AC05555350B178E8FD",
       "edits": [
         {
           "index": 1,
