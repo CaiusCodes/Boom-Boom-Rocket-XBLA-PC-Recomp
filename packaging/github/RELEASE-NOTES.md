@@ -98,6 +98,6 @@ Immutable supplied-file SHA-256 checksums are inside resources/SHA256SUMS.txt.
 ### Download SHA-256
 
 ```text
-(filled in after the build)  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9a.zip
-(filled in after the build)  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9a-Dependency-Source.zip
+8679ECFAFCDB43C266CBA3051B780DE3DF14E55EC096F249EE73973BB5EB58ED  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9a.zip
+80ED89D3930ABFC1F5C49F28BD5A9108637CD03B9EE7FB6CFA9E533DB858F35D  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9a-Dependency-Source.zip
 ```
