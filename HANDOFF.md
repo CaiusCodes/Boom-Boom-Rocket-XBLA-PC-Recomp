@@ -438,8 +438,12 @@ the guest video mode stays 16:9 either way.
   reported as non-widescreen) are kept but unused; the app always sets
   `present_source_aspect = 0`. Old configs with those values fall back to 16:9.
 
-**Player Name (Help & Options > Settings, PC row 12, below Check for
-Updates).** Left/right scrolls the built-in names (`kBuiltInPlayerNames` in
+**Player Name (Help & Options > Settings, PC row 12, between Music volume
+and Help).** When Help is added, the hook records its y for Player Name and
+moves Help down by the native Music-to-Help step (Run Setup and Check for
+Updates follow Help). Down from Music and Up from Help light Player Name;
+leaving it hands the move back to the menu from the native row its own
+selection is still on (`g_bbr_player_name_from_help`). Left/right scrolls the built-in names (`kBuiltInPlayerNames` in
 `src/player_name_options.h`, which `tests/player_name_test.cpp` checks against
 `setup/PlayerNames.txt` as Setup filters it: 81 usable names) and saves
 `bbr_player_one_name` at once. Choice 0 is the typed name: "Type a Name" until

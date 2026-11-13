@@ -179,11 +179,14 @@ void BBR_SetPcResolution(
 
 // PC rows built by the generated hook (recomp.2): 0-9 on the Graphics page
 // (see graphics_options.h for 4-8), 10 (Run Setup), 11 (Check for Updates)
-// and 12 (Player Name, see player_name_options.h) on the Settings page.
+// and 12 (Player Name, between Music and Help; see player_name_options.h)
+// on the Settings page.
 static constexpr uint32_t kPlayerNameRow = 12;
 float BBR_SettingsRowY(uint32_t row) { return bbr::SettingsRowY(row); }
 float BBR_RunSetupRowY(float help_y) { return bbr::RunSetupRowY(help_y); }
 float BBR_CheckUpdatesRowY(float help_y) { return bbr::CheckUpdatesRowY(help_y); }
+// Player Name normally takes Help's original y (the hook moves Help down);
+// this is the fallback when that step can't be measured.
 float BBR_PlayerNameRowY(float help_y) {
   return bbr::CheckUpdatesRowY(help_y) + bbr::kSettingsRowSpacing;
 }
