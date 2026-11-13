@@ -12,6 +12,7 @@ tip me on [Ko-fi](https://ko-fi.com/caiuscodes).
 [![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/caiuscodes)
 
 ![Boom Boom Rocket Title Screen](docs/screenshots/title-screen.png)
+![Single-player gameplay](docs/screenshots/gameplay.png)
 
 > **You must provide your own copy of Boom Boom Rocket XBLA.** No original game files or assets are distributed with this project. The launcher imports the required files from your Xbox 360 game package (and the optional Rock Pack DLC) during first-time setup.
 
@@ -57,8 +58,6 @@ The installation is portable, with imported game files, saves, settings and DLC 
 
 ![Graphics page](docs/screenshots/graphics.png)
 
-![Single-player gameplay](docs/screenshots/gameplay.png)
-
 ### Controls & Quality of Life
 
 - Full **keyboard and mouse** support, including mouse selection in menus and mouse-wheel scrolling on song lists
@@ -69,10 +68,6 @@ The installation is portable, with imported game files, saves, settings and DLC 
 - **Boom Boom Rock Pack DLC** import during setup, or later from **Download Content** on the main menu
 - Built-in update checker
 - Portable installation, with an optional separate folder for saves and user data
-
-![Main menu](docs/screenshots/main-menu.png)
-
-![Game modes](docs/screenshots/game-mode.png)
 
 ### Multiplayer
 
@@ -99,10 +94,6 @@ The full keyboard and gamepad layouts are shown in-game under **Help & Options �
 In Settings, left click cycles a value, E or A saves, and right click or Esc goes back.
 
 To change your player name, go to **Help & Options → Settings → Player Name**. Left and right pick a name from the built-in list. Press E or A, or click the row, to type your own (up to 15 letters, numbers, spaces, `-` or `_`). Enter saves it, and Esc or B cancels.
-
-![Help & Options](docs/screenshots/help-options.png)
-
-![Settings](docs/screenshots/settings.png)
 
 ## Improvements & Fixes
 
