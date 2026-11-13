@@ -15,8 +15,8 @@ namespace Bbr.Setup {
         readonly PortableGame game;
         readonly bool manage;
         readonly bool dlcOnly;
-        // First-launch / Run Setup window: 100px taller for the Extras section.
-        const int ExtrasHeight=790,Shift=ExtrasHeight-686;
+        // First-launch / Run Setup window: 114px taller for the Extras section.
+        const int ExtrasHeight=800,Shift=ExtrasHeight-686;
         // Run Setup from the game's Settings: the first-launch window for an
         // installed game, so the package can be re-imported and Extras chosen.
         readonly bool rerun;
@@ -42,13 +42,16 @@ namespace Bbr.Setup {
         string pendingDlc;
         CancellationTokenSource cancellation;
         bool busy,closeRequested,choiceDlc;
+        // Unscaled 96 DPI client size, and how much the layout is scaled from it.
+        // Windows caps a window taller than the screen, so the real scale is kept here.
+        Size designClient;float layoutScale=1f;
         internal ImportForm(PortableGame game,bool manage,string input,bool dlcOnly=false,bool rerun=false) {
             this.game=game;this.manage=manage;this.dlcOnly=dlcOnly;this.rerun=rerun;initialInput=input;
             SuspendLayout();AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
             Text=dlcOnly?"Boom Boom Rocket — Import DLC":manage?"Boom Boom Rocket — Game Files":"Boom Boom Rocket";
             Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(9,15,23);ForeColor=Color.White;
             ClientSize=new Size(960,manage?LauncherTheme.BaseHeight:ExtrasHeight);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
-            DoubleBuffered=true;
+            designClient=ClientSize;DoubleBuffered=true;
             Icon=GameIcon();
             AddLabel("01",88,176,60,42,24,LauncherTheme.Cyan);
             AddLabel(dlcOnly?"Boom Boom Rock Pack DLC":manage?"Original game assets":"Your original game package",167,176,727,30,12,Color.White,true);
@@ -67,13 +70,15 @@ namespace Bbr.Setup {
                 AddLabel("03",88,512,60,42,24,LauncherTheme.Cyan);
                 AddLabel("Optional extras",167,512,170,30,12,Color.White,true);
                 AddLabel("Applied when you click Play.",340,517,300,24,9.5f,LauncherTheme.Muted);
-                AddExtra(fullscreen,167,548,727);AddExtra(desktopShortcut,167,586,727);AddExtra(keepSaves,167,624,520);
+                AddExtra(fullscreen,167,548,727);AddExtra(desktopShortcut,167,588,727);AddExtra(keepSaves,167,628,551);
                 keepSaves.CheckedChanged+=(s,e)=>{if(!updatingSaveFolder)KeepSavesChanged();};
-                AddButton(saveFolder,"Choose folder",734,618,160);saveFolder.Height=34;saveFolder.Click+=(s,e)=>ChooseSaveFolder();
+                // Centred in the same 38px band as its tick box, right edge in line with the
+                // other rows, and clear of the row above so nothing paints over its border.
+                AddButton(saveFolder,"Choose folder",734,630,160);saveFolder.Height=34;saveFolder.BringToFront();saveFolder.Click+=(s,e)=>ChooseSaveFolder();
                 UpdateSaveFolder();
             }
-            status.BackColor=Color.Transparent;status.ForeColor=LauncherTheme.Muted;status.Location=manage?new Point(85,550):new Point(167,668);status.Size=manage?new Size(813,26):new Size(731,24);Controls.Add(status);
-            progress.Location=new Point(85,manage?584:698);progress.Size=new Size(813,manage?13:8);progress.Visible=manage;Controls.Add(progress);
+            status.BackColor=Color.Transparent;status.ForeColor=LauncherTheme.Muted;status.Location=manage?new Point(85,550):new Point(167,676);status.Size=manage?new Size(813,26):new Size(731,24);Controls.Add(status);
+            progress.Location=new Point(85,manage?584:706);progress.Size=new Size(813,manage?13:8);progress.Visible=manage;Controls.Add(progress);
             AddButton(cancel,"Close",manage?798:653,manage?609:609+Shift,128);cancel.Click+=(s,e)=>Close();CancelButton=cancel;
             AddButton(play,"Play",798,manage?609:609+Shift,128);play.Visible=!manage;play.Enabled=false;
             play.Click+=async(s,e)=>{
@@ -92,6 +97,34 @@ namespace Bbr.Setup {
             FormClosing+=(s,e)=>{if(busy){e.Cancel=true;closeRequested=true;cancellation.Cancel();status.Text="Cancelling safely...";}};
             Shown+=async(s,e)=>await Initialize();ResumeLayout(true);
         }
+        // Windows scaling has already grown the window by now. At 150% or more on a
+        // 1080p or smaller screen it can end up taller than the screen, and Windows
+        // would cut off the bottom rows and buttons. Shrink the whole layout (sizes
+        // and fonts together, so it keeps its proportions) until it fits.
+        protected override void OnLoad(EventArgs e) {
+            base.OnLoad(e);
+            layoutScale=CurrentAutoScaleDimensions.Height/96f;
+            if(FitTo(Screen.FromPoint(Cursor.Position).WorkingArea))CenterToScreen();
+        }
+        internal bool FitTo(Rectangle area) {
+            // Title bar and borders, worked out directly: Width-ClientSize is wrong once capped.
+            Size frame=SizeFromClientSize(Size.Empty);int frameWidth=frame.Width,frameHeight=frame.Height;
+            float fit=Math.Min((area.Width-frameWidth-16)/(designClient.Width*layoutScale),(area.Height-frameHeight-16)/(designClient.Height*layoutScale));
+            if(fit>=1f)return false;
+            ShrinkToFit(fit);return true;
+        }
+        internal void ShrinkToFit(float factor) {
+            var fonts=new List<KeyValuePair<Control,Font>>();
+            foreach(Control child in Controls)if(!ReferenceEquals(child.Font,Font))fonts.Add(new KeyValuePair<Control,Font>(child,child.Font));
+            SuspendLayout();
+            Font=Scaled(Font,factor);
+            foreach(var pair in fonts)pair.Key.Font=Scaled(pair.Value,factor);
+            Scale(new SizeF(factor,factor));
+            layoutScale*=factor;
+            ClientSize=new Size((int)Math.Round(designClient.Width*layoutScale),(int)Math.Round(designClient.Height*layoutScale));
+            ResumeLayout(true);Invalidate(true);
+        }
+        static Font Scaled(Font font,float factor){return new Font(font.FontFamily,Math.Max(6f,font.SizeInPoints*factor),font.Style,GraphicsUnit.Point);}
         protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);LauncherTheme.Paint(e.Graphics,ClientSize,dlcOnly?"D L C   I M P O R T":manage?"G A M E   F I L E S":"",!manage);}
         void AddLabel(string text,int x,int y,int width,int height,float size,Color color,bool bold=false){Controls.Add(new Label{Text=text,Location=new Point(x,y),Size=new Size(width,height),BackColor=Color.Transparent,ForeColor=color,Font=new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular)});}
         void AddButton(Button button,string text,int x,int y,int width) {button.Text=text;button.Location=new Point(x,y);button.Size=new Size(width,44);button.FlatStyle=FlatStyle.Flat;button.ForeColor=Color.FromArgb(42,219,255);Controls.Add(button);}

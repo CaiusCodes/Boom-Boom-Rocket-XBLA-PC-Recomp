@@ -27,7 +27,7 @@ namespace Bbr.Setup {
             if(!string.IsNullOrEmpty(subtitle))using(var b=new SolidBrush(Color.FromArgb(221,247,255)))
             using(var f=new Font("Segoe UI",18,FontStyle.Regular,GraphicsUnit.Pixel))g.DrawString(subtitle,f,b,46,147);
             MinimalFirework(g,853,94);
-            using(var p=new Pen(Color.FromArgb(165,Cyan))){g.DrawLine(p,141,176,141,294);g.DrawLine(p,141,316,141,448);if(extrasSection)g.DrawLine(p,141,512,141,658);}
+            using(var p=new Pen(Color.FromArgb(165,Cyan))){g.DrawLine(p,141,176,141,294);g.DrawLine(p,141,316,141,448);if(extrasSection)g.DrawLine(p,141,512,141,666);}
             g.TranslateTransform(0,height-BaseHeight);DrawSkyline(g);
         }
         static void DrawField(Graphics g,RectangleF r) {
@@ -119,7 +119,7 @@ namespace Bbr.Setup {
                 g.DrawLines(pen,new[]{new PointF(1+box*.25f,top+box*.52f),new PointF(1+box*.43f,top+box*.7f),new PointF(1+box*.76f,top+box*.3f)});
             int textX=(int)(30*unit);
             TextRenderer.DrawText(g,Text,Font,new Rectangle(textX,0,Width-textX,(int)(20*unit)),Enabled?Color.White:LauncherTheme.Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
-            using(var small=new Font("Segoe UI",9f))
+            using(var small=new Font(Font.FontFamily,Font.SizeInPoints*9f/10.5f))
                 TextRenderer.DrawText(g,detail,small,new Rectangle(textX,(int)(20*unit),Width-textX,(int)(18*unit)),detailAccent?LauncherTheme.Cyan:LauncherTheme.Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.PathEllipsis|TextFormatFlags.NoPrefix);
         }
     }
