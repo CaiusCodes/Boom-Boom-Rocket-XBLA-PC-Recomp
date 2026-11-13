@@ -34,6 +34,9 @@ $icon=Join-Path (Split-Path $release -Parent) 'game.ico'
 $app=Get-Content -LiteralPath (Join-Path $root 'src/boom_boom_rocket_app.h') -Raw
 $block=[regex]::Match($app,'const std::wstring pc_strings\s*=([\s\S]*?);').Groups[1].Value
 $labels=([regex]::Matches($block,'L"([^"]*)"')|ForEach-Object{$_.Groups[1].Value.Replace('\r',"`r").Replace('\n',"`n")}) -join ''
+$full=(Get-Content -LiteralPath (Join-Path $root 'setup/PcStrings.txt') -Raw).Replace("`r`n","`n").Replace("`n","`r`n")
+if(-not $full.StartsWith($labels)){throw 'setup/PcStrings.txt does not match the native PC string table.'}
+$labels=$full
 if($labels.TrimEnd("`r","`n").Split("`n").Count -ne 193){throw 'Unexpected PC string table.'}
 $strings=Join-Path (Split-Path $release -Parent) 'pc-strings.txt'
 [IO.File]::WriteAllText($strings,$labels,[Text.UTF8Encoding]::new($false))
