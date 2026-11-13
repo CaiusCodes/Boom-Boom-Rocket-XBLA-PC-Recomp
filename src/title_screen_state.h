@@ -8,6 +8,9 @@ namespace bbr {
 inline std::atomic<bool> title_screen_active{false};
 inline std::atomic<bool> gameplay_screen_active{false};
 inline std::atomic<bool> song_select_active{false};
+// The Visualiser (Ingame\\Hud_Visualiser.lua): a menu-like screen, so keyboard
+// players see no pad icons there, unlike real gameplay.
+inline std::atomic<bool> visualiser_screen_active{false};
 inline std::atomic<bool> physical_controller_connected{false};
 inline constexpr char build_version[] = "v0.9";
 inline std::atomic<bool> overlay_captures_input{false};
@@ -36,6 +39,9 @@ inline bool IsControllerIcon(std::u16string_view token) {
          token == u"{DP}" || token == u"{LT}" || token == u"{RT}" ||
          token == u"{LB}" || token == u"{RB}" || token == u"{LS}" || token == u"{RS}" ||
          token == u"{START}" || token == u"{BACK}" || token == u"{J}";
+}
+inline bool IsVisualiserScreen(std::string_view screen) {
+  return screen == "Ingame\\Hud_Visualiser.lua";
 }
 inline bool IsGameplayScreen(std::string_view screen) {
   return screen == "Ingame\\Hud.lua" || screen == "Ingame\\Hud_2p.lua" ||

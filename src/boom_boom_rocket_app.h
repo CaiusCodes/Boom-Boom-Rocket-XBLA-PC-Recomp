@@ -1272,6 +1272,24 @@ class BoomBoomRocketApp : public rex::ReXApp {
         if (end == std::wstring::npos) break;
         start = end+2;
       }
+      // Visualiser: the Xbox music library becomes music files on the PC, picked
+      // with X (keyboard or controller). Whole English lines only, so the string
+      // IDs and other languages are untouched.
+      static constexpr std::pair<std::wstring_view, std::wstring_view> kVisualiserText[] = {
+          {L"IDS_VISUALISER_INFO = Play music from your Xbox 360 hard-drive and enjoy a synchronised fireworks display",
+           L"IDS_VISUALISER_INFO = Play music files from your PC and enjoy a synchronised fireworks display"},
+          {L"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Press the ~~{J}~~ button to select music tracks to play to a spectacular firework show.",
+           L"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Press X on your keyboard or controller to choose music files from your PC for a spectacular firework show."},
+          {L"IDS_CHOOSE_J_TRACK = ~~{J}~~ Select music", L"IDS_CHOOSE_J_TRACK = ~~{X}~~ Select music"},
+      };
+      for (const auto& [from, to] : kVisualiserText) {
+        for (size_t at = text.find(from); at != std::wstring::npos; at = text.find(from, at + to.size())) {
+          const size_t end = at + from.size();
+          if (end < text.size() && text[end] != L'\r' && text[end] != L'\n') continue;  // Whole line.
+          text.replace(at, from.size(), to);
+          changed = true;
+        }
+      }
       if (!changed) continue;
 
       std::ofstream output(

@@ -58,6 +58,7 @@ bbr_check_sdk_dependency_dirs()
 set(BOOMBOOMROCKET_SOURCES
     src/main.cpp
     src/local_multiplayer.cpp
+    src/visualiser_music.cpp
 )
 
 if(WIN32)
@@ -92,7 +93,7 @@ rexglue_setup_target(boom_boom_rocket GPU_PLUGINS xenos)
 bbr_apply_host_isa(boom_boom_rocket)
 
 # Explicit diagnostic target; never included in a portable payload.
-add_executable(bbr_input_tests EXCLUDE_FROM_ALL tests/keyboard_driver_test.cpp)
+add_executable(bbr_input_tests EXCLUDE_FROM_ALL tests/keyboard_driver_test.cpp src/visualiser_music.cpp)
 target_include_directories(bbr_input_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(bbr_input_tests PRIVATE rex::runtime)
 target_compile_definitions(bbr_input_tests PRIVATE BBR_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

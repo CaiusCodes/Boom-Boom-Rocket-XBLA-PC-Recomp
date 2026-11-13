@@ -3,6 +3,8 @@
 #include "src/rocket_labels.h"
 #include "src/graphics_options.h"
 #include "src/graphics_backend.h"
+#include "src/visualiser_music.h"
+#include "src/title_screen_state.h"
 #include <rex/input/input_system.h>
 #include <iostream>
 #include <stdexcept>
@@ -39,6 +41,26 @@ class PhysicalPad final : public rex::input::InputDriver {
 };
 int main() {
  try {
+  {
+    // Visualiser music: any input becomes 48 kHz stereo for the capture callback.
+    std::vector<float> out; bbr::music::Resampler r;
+    std::vector<float> stereo(4800*2); for(size_t i=0;i<4800;++i){stereo[i*2]=float(i);stereo[i*2+1]=-float(i);}
+    bbr::music::ResampleToStereo48k(stereo.data(),4800,2,48000,r,out);
+    Check(out.size()>=4799*2 && out[2]==1.f && out[3]==-1.f,"48 kHz stereo passes through unchanged");
+    out.clear(); r={};
+    std::vector<float> mono(4410,0.5f);
+    bbr::music::ResampleToStereo48k(mono.data(),2205,1,44100,r,out);
+    bbr::music::ResampleToStereo48k(mono.data()+2205,2205,1,44100,r,out);
+    Check(std::abs(long(out.size()/2)-4800)<=2 && out[0]==0.5f && out[1]==0.5f,"44.1 kHz mono becomes 48 kHz stereo across blocks");
+    const wchar_t one[]=L"C:\\Music\\a.mp3\0\0";
+    const wchar_t many[]=L"C:\\Music\0b.mp3\0a.flac\0\0";
+    auto single=bbr::music::ParseMultiSelect(one,sizeof(one)/sizeof(wchar_t));
+    auto multi=bbr::music::ParseMultiSelect(many,sizeof(many)/sizeof(wchar_t));
+    Check(single.size()==1 && single[0]==L"C:\\Music\\a.mp3" && multi.size()==2 &&
+          multi[0]==L"C:\\Music\\b.mp3" && multi[1]==L"C:\\Music\\a.flac","file picker results list every chosen file");
+    Check(bbr::IsVisualiserScreen("Ingame\\Hud_Visualiser.lua") && !bbr::IsVisualiserScreen("Ingame\\Hud.lua"),
+          "music plays only on the Visualiser screen");
+  }
   Check(bbr::TitlePromptId(0x2B,true,false)==0x16B &&
         bbr::TitlePromptId(0x2B,true,true)==0x2B,
         "title prompt follows physical controller presence");

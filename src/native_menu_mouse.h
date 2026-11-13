@@ -1,6 +1,7 @@
 #pragma once
 #include "menu_mouse.h"
 #include "title_screen_state.h"
+#include "visualiser_music_guest.h"
 #include <vector>
 #include <limits>
 #include <chrono>

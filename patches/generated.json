@@ -89,7 +89,7 @@
     {
       "file": "boom_boom_rocket_recomp.1.cpp",
       "rawSha256": "6D4B8F50C370CA6A12D12ED6CFADC68A390D04D234CD062129B9ADF21BFFC504",
-      "patchedSha256": "4D38273FD010E3A9C0FC3AEC32784D5079529FC86067BEE87B423560DF6E01A7",
+      "patchedSha256": "8A94B00747DF2355A3B10AD0A5EFAF967C30B2B3279B1304A1150FE2D3D8F7A7",
       "edits": [
         {
           "index": 1,
@@ -115,7 +115,7 @@
             "\t// Embedded ~~{A}~~ / ~~{DP}~~ prompt graphics are drawn by the native",
             "\t// font renderer. Suppress only controller tokens in menus, retaining their",
             "\t// advance width so a hot-plug doesn't move text or change line wrapping.",
-            "\tif (!bbr::gameplay_screen_active.load() && !bbr::physical_controller_connected.load()) {",
+            "\tif ((!bbr::gameplay_screen_active.load() || bbr::visualiser_screen_active.load()) && !bbr::physical_controller_connected.load()) {",
             "\t    char16_t token[16]{};",
             "\t    unsigned length=0;",
             "\t    while(length<15 && (token[length]=char16_t(REX_LOAD_U16(ctx.r1.u32+320+length*2)))) ++length;",
@@ -284,7 +284,7 @@
     {
       "file": "boom_boom_rocket_recomp.2.cpp",
       "rawSha256": "11A1D46ADBBA54388F2CC0268EDEBB40FAD09A8C495ADAE7A0F200F9821AEFF7",
-      "patchedSha256": "4EB98775507001DAF932EB8835DDBDFC03DFAF3C8C018A125BDF13343161CA53",
+      "patchedSha256": "D36E5DB98C23C5CE40ED3A2A118A2C0D907D223E1ED1B6208B384EAD690F5676",
       "edits": [
         {
           "index": 1,
@@ -1170,7 +1170,7 @@
           "index": 24984,
           "remove": 0,
           "insert": [
-            "    if(REX_LOAD_U32(ctx.r3.u32+2564)!=2) BBR_ClearMouseState();"
+            "    if(REX_LOAD_U32(ctx.r3.u32+2564)!=2) BBR_ClearMouseState(); BBR_VisualiserFrame(ctx,base);"
           ]
         },
         {
@@ -1202,7 +1202,7 @@
           "insert": [
             "\tbbr_title_screen = BBR_IsTitleScreen(reinterpret_cast<const char*>(base + ctx.r4.u32));",
             "\tbbr_gameplay_screen = BBR_IsGameplayScreen(reinterpret_cast<const char*>(base + ctx.r4.u32));",
-            "\tbbr_song_screen = bbr::IsSongSelectScreen(reinterpret_cast<const char*>(base + ctx.r4.u32));"
+            "\tbbr_song_screen = bbr::IsSongSelectScreen(reinterpret_cast<const char*>(base + ctx.r4.u32)); BBR_NoteVisualiserScreen(reinterpret_cast<const char*>(base + ctx.r4.u32));"
           ]
         },
         {
@@ -1302,8 +1302,25 @@
     {
       "file": "boom_boom_rocket_recomp.8.cpp",
       "rawSha256": "899E552F9DEF133551C883D90C508687103169B7E34617760BE6C13BB62005E2",
-      "patchedSha256": "899E552F9DEF133551C883D90C508687103169B7E34617760BE6C13BB62005E2",
-      "edits": []
+      "patchedSha256": "B0D0F3EE6341ED3B9908F668568B7BFC2904728BCBC3EA99E1638CA78FFFAEB7",
+      "edits": [
+        {
+          "index": 37566,
+          "remove": 0,
+          "insert": [
+            "// XMPCaptureOutput(callback, context, enable, overlapped): the Visualiser's audio",
+            "// feed. On PC the callback is fed from music the player picks (src/visualiser_music.h).",
+            "bool BBR_XmpCaptureOutput(uint32_t callback, uint32_t context, uint32_t enable);"
+          ]
+        },
+        {
+          "index": 37568,
+          "remove": 0,
+          "insert": [
+            "\tif (BBR_XmpCaptureOutput(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32)) { ctx.r3.u64 = 0; return; }"
+          ]
+        }
+      ]
     },
     {
       "file": "boom_boom_rocket_recomp.9.cpp",
