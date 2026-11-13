@@ -1,7 +1,7 @@
 THIRD-PARTY NOTICES
 ===================
 
-Boom Boom Rocket XBLA PC Recomp v0.9 uses components from the following
+Boom Boom Rocket XBLA PC Recomp v0.9a uses components from the following
 open-source projects.
 
 ReXGlue
@@ -55,7 +55,7 @@ FFmpeg libavcodec/libavutil: LGPL 2.1 or later; LICENSE-FFmpeg-LGPL.txt.
 libmspack LZX: LGPL 2.1; LICENSE-libmspack.txt.
 Both are statically linked into rexruntime.dll. Their exact source and the
 runtime's rebuild/relink instructions accompany the binary release in
-Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9-Dependency-Source.zip. Publish that archive
+Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9a-Dependency-Source.zip. Publish that archive
 alongside the portable ZIP. No original game file is needed to rebuild the
 SDK libraries. The library licenses permit modifications and reverse
 engineering for debugging those modifications. There is no restrictive EULA.

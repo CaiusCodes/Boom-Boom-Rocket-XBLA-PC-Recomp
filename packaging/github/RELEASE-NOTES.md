@@ -1,6 +1,13 @@
-# Boom Boom Rocket XBLA PC Recomp v0.9
+# Boom Boom Rocket XBLA PC Recomp v0.9a
 
-## Changes since v0.9.1 — November 2026
+## Changes since v0.9
+
+- **Player Name** in Help & Options > Settings, under Music volume: pick one of
+  the built-in names with left/right, or press A (E on the keyboard) or click
+  the row to type your own (up to 15 letters, numbers, spaces, - or _).
+- Check for Updates treats a letter revision such as 0.9a as newer than 0.9.
+
+## v0.9: changes since v0.9.1 — November 2026
 
 - New **Help & Options > Graphics** page with every display option as a row,
   all applied while the game runs:
@@ -80,8 +87,8 @@ rather than silently overwritten.
 
 ## Downloads
 
-- `Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.zip` — portable tool, without game data.
-- `Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9-Dependency-Source.zip` — matching SDK and
+- `Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9a.zip` — portable tool, without game data.
+- `Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9a-Dependency-Source.zip` — matching SDK and
   library source/licences. This is for developers and licence compliance, not play.
 - GitHub's tagged source archive contains the project integration, tooling and
   deterministic patches; no separate project Source.zip is needed.
@@ -91,6 +98,6 @@ Immutable supplied-file SHA-256 checksums are inside resources/SHA256SUMS.txt.
 ### Download SHA-256
 
 ```text
-E3E0F35AFE144FBDB0AB5C5CD1E3F9120200441BF802841A8A124A7E1712B1B5  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.zip
-F8159C8AAB6B204F88879E50F2891C0D8B377359AA09613EC18CA909EC5E990A  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9-Dependency-Source.zip
+(filled in after the build)  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9a.zip
+(filled in after the build)  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9a-Dependency-Source.zip
 ```

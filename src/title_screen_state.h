@@ -12,7 +12,7 @@ inline std::atomic<bool> song_select_active{false};
 // players see no pad icons there, unlike real gameplay.
 inline std::atomic<bool> visualiser_screen_active{false};
 inline std::atomic<bool> physical_controller_connected{false};
-inline constexpr char build_version[] = "v0.9";
+inline constexpr char build_version[] = "v0.9a";
 inline std::atomic<bool> overlay_captures_input{false};
 
 inline bool IsTitleScreen(std::string_view screen) {

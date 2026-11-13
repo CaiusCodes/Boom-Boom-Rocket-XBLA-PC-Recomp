@@ -91,7 +91,8 @@ namespace Bbr.Setup {
             if(page==null||!page.StartsWith("https://github.com/"+Repository+"/",StringComparison.OrdinalIgnoreCase))page=ReleasesPage;
             return new Release{Version=tag.Trim().TrimStart('v','V'),Page=page};
         }
-        // "v1.2.3" or "0.9" -> numeric parts; anything after them (such as "-beta") is ignored.
+        // "v1.2.3" or "0.9" -> numeric parts; anything after them (such as "-beta") is ignored,
+        // except a single letter revision such as "0.9a" (see RevisionLetter).
         internal static int[] ParseVersion(string text) {
             if(text==null)return null;
             text=text.Trim().TrimStart('v','V');
@@ -109,7 +110,17 @@ namespace Bbr.Setup {
                 int left=i<x.Length?x[i]:0,right=i<y.Length?y[i]:0;
                 if(left!=right)return left.CompareTo(right);
             }
-            return 0;
+            // Same numbers: "0.9" < "0.9a" < "0.9b".
+            return RevisionLetter(a).CompareTo(RevisionLetter(b));
+        }
+        // The letter that directly follows the last number ("0.9a" -> 'a'), or '\0'.
+        internal static char RevisionLetter(string text) {
+            if(text==null)return '\0';
+            text=text.Trim().TrimStart('v','V');
+            int i=0;
+            while(i<text.Length&&(char.IsDigit(text[i])||text[i]=='.'))i++;
+            if(i==0||!char.IsDigit(text[i-1])||i+1!=text.Length||!char.IsLetter(text[i]))return '\0';
+            return char.ToLowerInvariant(text[i]);
         }
         // This build's version, from the release manifest Build-Launcher writes.
         internal static string CurrentVersion(string resources) {
