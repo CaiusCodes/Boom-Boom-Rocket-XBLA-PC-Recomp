@@ -1,154 +1,140 @@
 # Boom Boom Rocket XBLA PC Recomp
 
-A native Windows PC recompilation of **Boom Boom Rocket**, the Xbox Live Arcade
-rhythm game, using [ReXGlue](https://github.com/rexglue/rexglue-sdk). The original
-Xbox 360 program is statically recompiled; this is not a wrapper that launches
-Xenia. Current version: **0.9**.
+A native Windows PC port of **Boom Boom Rocket**, the Xbox Live Arcade rhythm game by Bizarre Creations, built using [ReXGlue](https://github.com/rexglue/rexglue-sdk) static recompilation.
 
-> **You need your own legally obtained copy of Boom Boom Rocket.** This project
-> contains no original game executable, graphics, sound, music or other game
-> data. The launcher imports the supported Xbox 360 game package you provide, and the
-> optional Boom Boom Rock Pack DLC, into your own portable game folder.
+Play in **windowed or fullscreen up to 4K**, in 16:9 or 4:3, with render scaling, FSR 1 / CAS upscaling, keyboard and mouse controls, the Boom Boom Rock Pack DLC, and a Visualiser that sets off fireworks to **your own music**. No emulator required.
 
-If you enjoy this project, you can support future recomp projects on Ko-fi.
-Support is optional, and all projects and releases remain free.
+**Free and open-source.**
 
-[![Support on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/caiuscodes)
+Like the recomp and want to support future projects? You can
+tip me on [Ko-fi](https://ko-fi.com/caiuscodes).
 
-![Boom Boom Rocket title screen, showing version v0.9.1](docs/screenshots/title-screen.png)
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/caiuscodes)
 
-## Requirements
+![Boom Boom Rocket Title Screen](docs/screenshots/title-screen.png)
 
-- Windows 10 or 11, 64-bit
-- An AVX2-capable x86-64-v3 CPU (Intel 4th-gen Core "Haswell" / AMD Ryzen or newer);
-  the launcher explains when a CPU is too old
-- A Direct3D 12 GPU, or a Vulkan-capable GPU: the game uses Vulkan automatically when
-  no Direct3D 12 GPU is found
-- .NET Framework 4.8 for the portable launcher
-- Your own Boom Boom Rocket XBLA package (Title ID `5841086A`)
-- Optional: your own **Boom Boom Rock Pack DLC** package
+> **You must provide your own copy of Boom Boom Rocket XBLA.** No original game files or assets are distributed with this project. The launcher imports the required files from your Xbox 360 game package (and the optional Rock Pack DLC) during first-time setup.
 
-Keyboard and mouse work for player 1. Experimental local multiplayer requires
-two Xbox-compatible controllers connected before launch.
+## Download & Installation
 
-## Install and play
+**[Download the latest release](https://github.com/CaiusCodes/Boom-Boom-Rocket-XBLA-PC-Recomp/releases)**
 
-1. Download `Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.zip` from
-   [Releases](https://github.com/CaiusCodes/Boom-Boom-Rocket-XBLA-PC-Recomp/releases).
-2. Extract the whole ZIP into a writable folder, outside Program Files.
-3. Open **Boom Boom Rocket.exe** in the extracted root. Select your original
-   package, or drag and drop a package or its folder into the window.
-   Packages can be extensionless; do not select a ZIP or `default.xex`.
-4. Import runs immediately after selection. Add optional DLC if wanted, then
-   click **Play**. First setup stays open until you choose to play. Optional
-   Extras can start in fullscreen or create a desktop shortcut; both default off.
-   One compatible package beside the launcher is imported automatically. If
-   several are found, choose one from the list. No whole-computer scan is done.
+1. Download the latest ZIP and extract the whole folder somewhere writable (not Program Files).
+2. Run `Boom Boom Rocket.exe`.
+3. Select your Boom Boom Rocket XBLA package using **Browse package**, drag and drop it onto the window, or place it alongside the executable for automatic detection. Packages are often extensionless; don't pick a ZIP or `default.xex`.
+4. Optionally add the **Boom Boom Rock Pack DLC** with **Browse DLC (optional)**.
+5. Choose your extras: start in fullscreen, create a desktop shortcut, and an optional folder of your own for saves and user data.
+6. Click **Play**.
 
-The release root contains `Boom Boom Rocket.exe`, `resources/`, `README.txt`,
-and `licenses/`. The native runtime is internal to `resources/`; only the root
-launcher is user-facing. Settings, saves, assets, DLC and caches stay under
-`resources/`. Move or back up the whole portable folder together.
-No administrator access or registry installation is needed.
+![Setup window](docs/screenshots/setup.png)
 
-Subsequent launches start the game directly, with no import interface or original
-package required. The original package is never modified or deleted.
+After setup, simply run `Boom Boom Rocket.exe` to play. Your original game package is no longer needed and is never modified.
 
-For DLC on first launch, use **Browse DLC (optional)** before or after choosing
-the game package, then click **Play**. **Skip DLC** clears a queued optional
-selection. Alternatively, use **Download Content** on the main menu later.
-Selecting it closes the game first and uses the same launcher. If installed,
-the side description says **Boom Boom Rock Pack DLC is already installed**. To run setup
-again (re-import the base package, add DLC or choose Extras), pick **Run Setup** in
-Help & Options > Settings; it closes the game and opens the setup window, and
-**Play** returns to the game. `"Boom Boom Rocket.exe" --manage` also still works.
-DLC never blocks the initial import.
+**To reopen setup:** select **Help & Options → Settings → Run Setup**. It closes the game, lets you re-import your package, add DLC or change extras, and **Play** takes you back in. (`"Boom Boom Rocket.exe" --manage` also works.)
 
-Browse Package is disabled after a successful first import. Fullscreen is saved
-in the portable settings only if selected. Desktop shortcuts target the root
-launcher and are optional; recreate the shortcut if you move the portable folder.
-Existing shortcuts are never overwritten.
+The installation is portable, with imported game files, saves, settings and DLC stored inside the game folder under `resources\`. No administrator access or registry changes are needed. Saves and user data can be kept in another folder instead (another drive or a synced folder): tick **Keep saves and user data in another folder** in setup. Your existing saves are copied there and the old folder is kept as a backup.
 
-![Portable import window](docs/screenshots/setup.png)
+### System Requirements
 
-For an older Setup/Game release, extract the new ZIP into the same portable root
-to automatically copy compatible assets, settings and saves from `Game/resources`.
-Alternatively drag the old portable folder into the first-launch window.
-Old folders are left untouched as a backup; conflicting user-data destinations
-are rejected rather than silently overwritten. Updates to the new layout reuse
-assets and preserve saves; `resources/defaults.toml` never replaces your config.
-Do not redistribute imported `resources/assets` or original game packages.
+- Windows 10 or 11 (64-bit)
+- AVX2-capable CPU (Intel 4th-gen Core "Haswell" / AMD Ryzen or newer); the launcher tells you if your CPU is too old
+- DirectX 12 graphics card, with automatic Vulkan fallback when no DirectX 12 GPU is found
+- Integrated graphics supported, with low-end friendly defaults out of the box
+- .NET Framework 4.8 (included with Windows 10 and 11)
+- Your own Boom Boom Rocket XBLA package (Title ID `5841086A`, supported build only)
 
 ## Features
 
-- Native Windows build using ReXGlue's graphics, audio and Xbox-service runtime
-- Single-player modes and experimental local two-player Battle and Endurance
-- Keyboard/mouse and Xbox-compatible controller support
-- Native menu mouse selection; paced mouse-wheel navigation on song lists
-- Windowed/fullscreen mode, resolution, VSync and optional FPS display
-- Help & Options > Graphics page: 1x/2x/3x render scale, FSR 1/CAS upscaling, FXAA and
-  anisotropic filtering, applied without a restart (low-end defaults out of the box)
-- Optional 4:3 picture (Graphics page; switches live)
-- Separate Gamepad Controls, Keyboard Controls and manual Timing Calibration pages
-- Portable saves and optional DLC imported from your own files
-- Automatic controller/keyboard rocket labels, unless you save a manual choice
-- Title-screen version label and distinct setup/game icons
+### Graphics & Performance
+
+- **Native PC Rendering:** DirectX 12 with automatic Vulkan fallback
+- **Up to 4K resolution** with fullscreen and windowed modes
+- **V-Sync** and optional FPS counter
+- **Aspect Ratio:** 16:9 (default) or 4:3, switching live
+- **Render Scale:** 1x, 2x or 3x
+- **FSR 1 and CAS** upscaling, **FXAA** anti-aliasing and anisotropic texture filtering
+- Every option lives on the in-game **Help & Options → Graphics** page and applies without a restart
+
+![Single-player gameplay](docs/screenshots/gameplay.png)
+
+### Controls & Quality of Life
+
+- Full **keyboard and mouse** support, including mouse selection in menus and mouse-wheel scrolling on song lists
+- **Xbox controller** support, with automatic controller or keyboard rocket labels (or pick your own)
+- Native PC settings menus inside the game's own Help & Options
+- Manual **Timing Calibration** to match your display and audio latency
+- **Visualiser with your own music:** pick MP3, WAV, FLAC, WMA or AAC/M4A files from your PC and the fireworks follow the song
+- **Boom Boom Rock Pack DLC** import during setup, or later from **Download Content** on the main menu
+- Built-in update checker
+- Portable installation, with an optional separate folder for saves and user data
 
 ![Main menu](docs/screenshots/main-menu.png)
 
-![Single-player gameplay with arrow rocket labels](docs/screenshots/gameplay.png)
+### Multiplayer
 
-![Settings with display mode, resolution, VSync, FPS and reset display options](docs/screenshots/settings.png)
+- Experimental **local two-player** Battle and Endurance
+- Needs two Xbox-compatible controllers connected before launch
+- Keyboard and mouse control player 1 only
 
-## Controls
+## Keyboard & Mouse Controls
 
-| Key / button | Action |
+| Key | Action |
 |---|---|
-| WASD or arrow keys | Directions / menu navigation |
-| Enter | Start / pause |
-| Space | Bonus Run during gameplay (right trigger); Start in menus |
-| Escape | Pause during play; B / back in menus |
-| E or left click | A / confirm |
-| B, Backspace or right click | B / back |
+| W, A, S, D or Arrow Keys | Rocket directions / Menu navigation |
+| Space | Bonus Run during gameplay / Start in menus |
+| Enter | Start / Pause |
+| Esc | Pause during gameplay / Back in menus |
+| E or Left Click | A / Confirm |
+| B, Backspace or Right Click | B / Back |
 | X, Y | X and Y buttons |
-| Mouse wheel on song lists | Move up/down; left click confirms the highlighted song |
+| Mouse Wheel | Scroll song lists |
+| X on the Visualiser | Choose music files from your PC |
 
-Left click cycles Settings values and wraps through available choices. E/A
-saves Settings; right click or Escape goes back. Without a controller the title
-screen says *Press Any Key*, and controller-button footer hints are hidden.
-Keyboard/mouse supplement player 1 only; local multiplayer needs two controllers.
-See the included release `README.txt` for calibration and troubleshooting details.
+The full keyboard and gamepad layouts are shown in-game under **Help & Options → Keyboard Controls** and **Gamepad Controls**. Without a controller the title screen says *Press Any Key*, and controller button hints are hidden.
 
-## Known limitations
+In Settings, left click cycles a value, E or A saves, and right click or Esc goes back.
 
-- Windows x64 only; local multiplayer is experimental. Real-controller hot-plug,
-  timing feel and long two-player sessions still need wider user testing.
-- Xbox Live, online multiplayer, system leaderboards, achievement UI and
-  Marketplace screens are unavailable.
-- The runtime uses one tested executable layout. The launcher verifies the
-  XEX SHA256, not the container filename or hash:
-  `B1BC45589CEC79E375E23FC48C122FA5902A2DFD6E3C9C765064DCD9E1A8709B`.
-  Other executable revisions need separate compatibility testing.
-- The launcher and the game are not digitally signed. Check the release's origin if
-  Windows displays a warning. VSync defaults on; saved choices are preserved.
+![Settings](docs/screenshots/settings.png)
 
-For bug reports, include the newest log from `resources/logs/`, after
-checking it for personal installation paths. Do not attach original game files.
+## Improvements & Fixes
 
-## For developers
+Alongside the PC enhancements, several console-only features have been reworked for PC:
 
-You need Git, CMake 3.25+, Ninja, Clang 18+, Windows PowerShell, and the Visual
-Studio C++ Build Tools with Windows SDK, plus your own game package. Tested with
-Clang 22.1.8, CMake 4.4.2, Ninja 1.13.2 and .NET Framework 4.8.
+- The Visualiser reads music files from your PC instead of the Xbox 360 music player.
+- The profile welcome message and first-play rocket chooser are skipped, while profile saves are kept.
+- Rocket labels and menu text show keyboard or controller prompts to match how you play.
+- Message boxes and menus can be used with the mouse.
+- Download Content opens the PC DLC import instead of the Xbox Marketplace.
 
-Start with [HANDOFF.md](HANDOFF.md) for the complete clean-clone build procedure,
-private game-input locations, architecture, testing and known limitations.
-Fresh generation with the pinned SDK passed all 16 generated-source hashes in
-the November 2026 handoff check. Earlier intermittent generator crashes and the
-difference between current `main` and the protected old release are documented
-there; do not use old build output to bypass generation checks.
+For detailed changes, see the [GitHub Releases](https://github.com/CaiusCodes/Boom-Boom-Rocket-XBLA-PC-Recomp/releases).
 
-From the project directory:
+## Updates
+
+Check for new versions through **Help & Options → Settings → Check for Updates**. It compares your version with the latest release and offers to open the release page; the game keeps running.
+
+To update, download the latest release ZIP and extract it over your existing installation. Your imported game files, DLC, saves and settings are kept.
+
+Older installations using a separate setup executable and `Game` folder are imported automatically when you extract the new ZIP into the same folder; the old folder is left untouched as a backup.
+
+## Known Limitations
+
+- Windows only.
+- Only the supported Boom Boom Rocket XBLA build (Title ID `5841086A`) is accepted. The launcher checks the game executable's SHA-256: `B1BC45589CEC79E375E23FC48C122FA5902A2DFD6E3C9C765064DCD9E1A8709B`.
+- Xbox Live, online multiplayer, leaderboards, the achievements screen and the Marketplace are unavailable.
+- Local two-player is experimental; controller hot-plugging and long sessions need more testing.
+- Windows SmartScreen may warn about the unsigned executable.
+
+## Reporting Issues
+
+Found a bug? [Open a GitHub Issue](https://github.com/CaiusCodes/Boom-Boom-Rocket-XBLA-PC-Recomp/issues) and include your latest log from:
+
+`resources\logs\`
+
+Check the log for personal folder paths before sharing it, and never attach original game files.
+
+## Building from Source
+
+You need Git, CMake 3.25+, Ninja, Clang 18+, Windows PowerShell and the Visual Studio C++ Build Tools with the Windows SDK, plus your own game package. From the project folder:
 
 ```powershell
 ./tools/Setup-Sdk.ps1
@@ -158,49 +144,18 @@ cmake --build --preset win-amd64-release --target boom_boom_rocket
 ./tools/Build-Launcher.ps1
 ```
 
-ReXGlue is fetched into ignored `out/dependencies/rexglue-sdk`, pinned to commit
-`3eb9b511b4140d2769e27be63eae57d41bfa2afa` (upstream 0.9.0). The fetch script
-verifies required dependency submodule commits. Project changes are deterministic
-patches in `patches/sdk.json`; no modified local SDK or root submodule is required.
-The SDK installs to `out/sdk-install`.
+ReXGlue is fetched and pinned automatically, project changes are applied as verified patches (see [patches/README.md](patches/README.md)), and translated game code is never committed. `Make Release.bat` builds and packages a release. See [HANDOFF.md](HANDOFF.md) for the full build procedure, architecture and testing, and [docs/launcher.md](docs/launcher.md) for launcher details.
 
-`Regenerate.ps1` verifies the XEX, generates in private staging and applies
-`patches/generated.json`. All 16 generated files are hash-verified; translated
-game source is ignored and never edited by hand. The CMake codegen target uses
-the same pipeline. Set `BBR_GAME_DIRECTORY` for extracted private input, and do
-not run raw codegen over patched output. See [patches/README.md](patches/README.md).
+## Development & Credits
 
-For isolated builds, use new `-BuildDirectory`/`-InstallDirectory` arguments to
-`Build-Sdk.ps1`, a new CMake `-B` directory with `-DBBR_SDK_PREFIX=...`, and the
-matching regeneration `-SdkPrefix`. The game builds to
-`out/build/win-amd64-release/boom_boom_rocket.exe`.
+This project builds upon the work of:
 
-`Make Release.bat` builds and packages the single launcher. Alternatively use
-`tools/Package-Launcher.ps1 -PortableFolder ...` and
-`tools/Package-DependencySource.ps1 -Destination ...`. Publish the portable ZIP
-and matching dependency-source ZIP together. GitHub's tagged source archive
-contains the complete project; a separate project-source ZIP is not needed.
-`VERSION` records the release version. Never commit private imports or `out/`.
+- [ReXGlue](https://github.com/rexglue/rexglue-sdk) by Tom Clay and contributors – Static recompilation framework.
+- Extract-STFS – Xbox 360 package extraction.
+- FFmpeg, libmspack and the other dependencies listed in [packaging/licenses](packaging/licenses).
 
-Launcher/import details and test coverage: [docs/launcher.md](docs/launcher.md).
-Release ZIP and immutable-file SHA-256 checksums are supplied. Executables are
-ordinary unsigned builds, without an embedded runtime archive, packer or admin
-request. This reduces unnecessary packaging complexity but cannot guarantee an
-antivirus verdict. Do not disable Windows security to run the project.
+The project's own port, launcher and tooling code is released under the [MIT License](LICENSE). Original or translated Boom Boom Rocket code and assets are **not** covered by it. Third-party dependencies retain their respective licences; see [packaging/licenses](packaging/licenses). FFmpeg and libmspack are LGPL components, and their source with rebuild instructions ships in the matching `Dependency-Source` ZIP on each release.
 
-## Licence and credits
+---
 
-Original project/tooling/integration code is MIT licensed; see [LICENSE](LICENSE).
-Original or translated Boom Boom Rocket code and assets are **not** MIT licensed.
-ReXGlue, Extract-STFS and other dependencies retain their own licences in
-[packaging/licenses](packaging/licenses).
-
-FFmpeg and libmspack are LGPL components in the runtime. The matching
-`Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9-Dependency-Source.zip` accompanies the
-portable ZIP and includes their source and runtime rebuild/relink instructions.
-No original game files are needed to rebuild those libraries. Their licences
-permit modifications and reverse engineering to debug those modifications.
-
-Boom Boom Rocket, Xbox and Xbox 360 belong to their respective rights holders.
-This is an unofficial project, not affiliated with or endorsed by them.
-Screenshots are documentation, not installable game assets.
+*Boom Boom Rocket, Bizarre Creations, Xbox and Xbox 360 are trademarks or property of their respective owners. This is an independent fan project and is not affiliated with or endorsed by the rights holders. Screenshots are documentation, not installable game assets.*
