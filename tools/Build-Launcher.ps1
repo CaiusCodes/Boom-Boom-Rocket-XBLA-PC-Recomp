@@ -34,12 +34,12 @@ $icon=Join-Path (Split-Path $release -Parent) 'game.ico'
 $app=Get-Content -LiteralPath (Join-Path $root 'src/boom_boom_rocket_app.h') -Raw
 $block=[regex]::Match($app,'const std::wstring pc_strings\s*=([\s\S]*?);').Groups[1].Value
 $labels=([regex]::Matches($block,'L"([^"]*)"')|ForEach-Object{$_.Groups[1].Value.Replace('\r',"`r").Replace('\n',"`n")}) -join ''
-if($labels.TrimEnd("`r","`n").Split("`n").Count -ne 106){throw 'Unexpected PC string table.'}
+if($labels.TrimEnd("`r","`n").Split("`n").Count -ne 107){throw 'Unexpected PC string table.'}
 $strings=Join-Path (Split-Path $release -Parent) 'pc-strings.txt'
 [IO.File]::WriteAllText($strings,$labels,[Text.UTF8Encoding]::new($false))
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $exe=Join-Path $release 'Boom Boom Rocket.exe'
-$sources=@('setup/launcher/Program.cs','setup/launcher/ImportForm.cs','setup/launcher/LauncherTheme.cs','setup/launcher/PortableGame.cs','setup/StfsPackage.cs','setup/InstallEngine.cs','setup/PlayerNames.cs')|ForEach-Object{Join-Path $root $_}
+$sources=@('setup/launcher/Program.cs','setup/launcher/ImportForm.cs','setup/launcher/LauncherTheme.cs','setup/launcher/PortableGame.cs','setup/launcher/UpdateForm.cs','setup/StfsPackage.cs','setup/InstallEngine.cs','setup/PlayerNames.cs')|ForEach-Object{Join-Path $root $_}
 & $compiler /nologo /target:winexe /platform:x64 /optimize+ /debug- /define:BBR_PORTABLE_LAUNCHER "/out:$exe" "/win32icon:$icon" "/win32manifest:$root/setup/app.manifest" /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Web.Extensions.dll "/resource:$strings,Bbr.PcStrings" "/resource:$root/setup/PlayerNames.txt,Bbr.PlayerNames" "/resource:$icon,Bbr.GameIcon" @sources
 if($LASTEXITCODE -ne 0){throw 'Launcher compilation failed.'}
 $manifest=[ordered]@{schemaVersion=2;product='Boom Boom Rocket XBLA PC Recomp';version=$ReleaseVersion;xboxTitleId='5841086A';pathsRelativeTo='launcherDirectory';entryPoint='Boom Boom Rocket.exe';resources='resources';gameAssets='resources/assets';configuration='resources/boom_boom_rocket.toml';userData='resources/userdata';bundlesOriginalGameContent=$false;files=@()}

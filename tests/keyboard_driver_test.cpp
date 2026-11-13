@@ -144,15 +144,10 @@ int main() {
           bbr::ChooseGpuBackend("vulkan",true)=="vulkan","graphics API is D3D12, Vulkan without D3D12, or forced");
   }
   {
-    Check(bbr::EffectiveRenderScale(1,2)==1 && bbr::EffectiveRenderScale(3,1)==3,
-          "fixed render scale ignores the Resolution row");
-    Check(bbr::EffectiveRenderScale(0,2)==2 && bbr::EffectiveRenderScale(0,9)==3 &&
-          bbr::EffectiveRenderScale(0,0)==1,"auto render scale follows the row, clamped to 1-3");
-    Check(bbr::EffectiveRenderScale(7,2)==1 && bbr::EffectiveRenderScale(-4,2)==1,
-          "invalid render scale falls back to 1x");
-    Check(bbr::AutoRenderScaleForHeight(720)==1 && bbr::AutoRenderScaleForHeight(1080)==2 &&
-          bbr::AutoRenderScaleForHeight(1440)==2 && bbr::AutoRenderScaleForHeight(2160)==3,
-          "auto render scale matches the original Resolution rows");
+    Check(bbr::NormalizeRenderScale(1)==1 && bbr::NormalizeRenderScale(2)==2 && bbr::NormalizeRenderScale(3)==3,
+          "render scale keeps 1x, 2x and 3x");
+    Check(bbr::NormalizeRenderScale(0)==1 && bbr::NormalizeRenderScale(7)==1 && bbr::NormalizeRenderScale(-4)==1,
+          "old Auto (0) and invalid render scales become 1x");
     const auto* scale_row=bbr::GraphicsRowFor(4);
     const auto* upscale_row=bbr::GraphicsRowFor(5);
     const auto* aa_row=bbr::GraphicsRowFor(6);
@@ -163,6 +158,7 @@ int main() {
           "Settings rows 4-8 are the graphics rows; Show FPS and Reset are not");
     Check(bbr::RunSetupRowY(206.f)==236.f && bbr::RunSetupRowY(0.f)==bbr::kRunSetupFallbackY &&
           bbr::RunSetupRowY(-1000.f)==bbr::kRunSetupFallbackY,"Run Setup sits one row below Help");
+    Check(bbr::CheckUpdatesRowY(206.f)==266.f,"Check for Updates sits one row below Run Setup");
     Check(std::string(aspect_row->setting)=="bbr_aspect_ratio" && aspect_row->count==2,
           "the Aspect Ratio row offers 16:9 and 4:3 only");
     Check(bbr::ChoiceIndex(*aspect_row,"16:9")==0 && bbr::ChoiceIndex(*aspect_row,"4:3")==1 &&
@@ -178,7 +174,7 @@ int main() {
           "string choices map saved values, unknown values show the first entry");
     Check(bbr::ChoiceIndex(*filter_row,"5")==4 && bbr::ChoiceIndex(*filter_row,"-1")==0 &&
           bbr::ChoiceIndex(*filter_row,"1")==0 && bbr::ChoiceIndex(*scale_row,"2")==1 &&
-          bbr::ChoiceIndex(*scale_row,"0")==3 && bbr::ChoiceIndex(*scale_row,"03")==2,
+          bbr::ChoiceIndex(*scale_row,"0")==0 && scale_row->count==3 && bbr::ChoiceIndex(*scale_row,"03")==2,
           "numeric choices compare by value, unlisted values show the first entry");
     bool choices_fit=true, first_choice_is_default=true;
     for(const auto& row:bbr::kGraphicsRows) {
@@ -214,6 +210,7 @@ int main() {
             key_for(bbr::text::kAspectRatio)=="IDS_PC_ASPECT_RATIO" &&
             key_for(bbr::text::kAspect4x3)=="IDS_PC_ASPECT_4X3" &&
             key_for(bbr::text::kRunSetup)=="IDS_PC_RUN_SETUP" &&
+            key_for(bbr::text::kCheckUpdates)=="IDS_PC_CHECK_UPDATES" &&
             std::find(keys.begin(),keys.end(),std::string(bbr::kGraphicsTitleKey))!=keys.end(),
             "graphics label IDs match their lines in PcStrings.txt");
     }

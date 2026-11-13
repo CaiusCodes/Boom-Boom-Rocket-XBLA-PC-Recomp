@@ -14,29 +14,14 @@
 
 namespace bbr {
 
-// bbr_render_scale: 0 follows the Resolution row (the original behaviour:
-// 720p 1x, 1080p/1440p 2x, 4K 3x); 1-3 force that multiple of 1280x720.
-inline constexpr int32_t kRenderScaleAuto = 0;
+// bbr_render_scale: 1-3, that multiple of the game's 1280x720 frame. Anything
+// else, including 0 (the old Auto choice), is treated as the 1x default.
 inline constexpr int32_t kRenderScaleDefault = 1;
 inline constexpr int32_t kRenderScaleMax = 3;
 
-// The scale the Resolution row used to pick for each output height.
-inline int32_t AutoRenderScaleForHeight(int32_t height) {
-  if (height >= 2160) return 3;
-  if (height >= 1080) return 2;
-  return 1;
-}
-
 inline int32_t NormalizeRenderScale(int32_t preference) {
-  return preference >= kRenderScaleAuto && preference <= kRenderScaleMax ? preference
+  return preference >= 1 && preference <= kRenderScaleMax ? preference
                                                                           : kRenderScaleDefault;
-}
-
-// resolution_scale to use for a preference and the Resolution row's own scale.
-inline int32_t EffectiveRenderScale(int32_t preference, int32_t automatic_scale) {
-  preference = NormalizeRenderScale(preference);
-  if (preference != kRenderScaleAuto) return preference;
-  return std::clamp(automatic_scale, 1, kRenderScaleMax);
 }
 
 inline bool TryParseInt(std::string_view text, int32_t& out) {
@@ -59,7 +44,7 @@ inline int32_t ParseInt(std::string_view text, int32_t fallback) {
 namespace text {
 inline constexpr uint32_t kOff = 0x4A;  // The game's own "Off".
 inline constexpr uint32_t kRenderScale = 0x16E;
-inline constexpr uint32_t kAuto = 0x16F;
+inline constexpr uint32_t kAuto = 0x16F;  // Old Render Scale Auto label; unused.
 inline constexpr uint32_t k1x = 0x170;
 inline constexpr uint32_t k2x = 0x171;
 inline constexpr uint32_t k3x = 0x172;
@@ -81,6 +66,7 @@ inline constexpr uint32_t kAspect4x3 = 0x181;
 // 0x182-0x184 (old 4:3 Native, 21:9 and 32:9 labels) are unused but kept in
 // PcStrings.txt so later IDs do not move. 0x185 is IDS_PCGRAPH.
 inline constexpr uint32_t kRunSetup = 0x186;
+inline constexpr uint32_t kCheckUpdates = 0x187;
 }  // namespace text
 
 struct GraphicsChoice {
@@ -99,8 +85,8 @@ struct GraphicsRow {
 // shown for any value the row does not list.
 inline constexpr uint32_t kFirstGraphicsRow = 4;
 inline constexpr std::array<GraphicsRow, 5> kGraphicsRows{{
-    {"bbr_render_scale", text::kRenderScale, 4,
-     {{{text::k1x, "1"}, {text::k2x, "2"}, {text::k3x, "3"}, {text::kAuto, "0"}}}},
+    {"bbr_render_scale", text::kRenderScale, 3,
+     {{{text::k1x, "1"}, {text::k2x, "2"}, {text::k3x, "3"}}}},
     {"present_effect", text::kUpscaling, 3,
      {{{text::kBilinear, "bilinear"}, {text::kFsr, "fsr"}, {text::kCas, "cas"}}}},
     {"swap_post_effect", text::kAntiAliasing, 3,
@@ -150,12 +136,14 @@ inline float SettingsRowY(uint32_t row) {
   return kSettingsFirstRowY + kSettingsRowSpacing * float(std::min(row, kSettingsRowCount - 1));
 }
 
-// The Settings page's one PC row, Run Setup, sits one row below the game's own
+// The Settings page's PC rows: Run Setup sits one row below the game's own
 // Help row (the last native row); help_y is that row's position.
 inline constexpr float kRunSetupFallbackY = kSettingsFirstRowY + 4 * kSettingsRowSpacing;
 inline float RunSetupRowY(float help_y) {
   return help_y > 0.f && help_y < 400.f ? help_y + kSettingsRowSpacing : kRunSetupFallbackY;
 }
+// Check for Updates sits one row below Run Setup.
+inline float CheckUpdatesRowY(float help_y) { return RunSetupRowY(help_y) + kSettingsRowSpacing; }
 
 // The Graphics page reuses the game's Settings script: the Help & Options menu
 // opens this name, which the loader redirects to "Options\Options.lua".

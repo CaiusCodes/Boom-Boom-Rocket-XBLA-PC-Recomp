@@ -90,6 +90,11 @@ class BoomBoomRocketApp : public rex::ReXApp {
   // the setup window returns straight to the game (like Download Content).
   static void OpenSetup() { OpenLauncher(L"--setup",L"Run Setup"); }
 
+  // Settings > Check for Updates: the launcher asks GitHub for the latest
+  // release in its own small window. The game keeps running and nothing is
+  // downloaded; a newer version only offers to open its release page.
+  static void OpenUpdateCheck() { OpenLauncher(L"--updates",L"Check for Updates",true); }
+
   static std::unique_ptr<rex::ui::WindowedApp> Create(
       rex::ui::WindowedAppContext& ctx) {
     auto app = std::unique_ptr<BoomBoomRocketApp>(
@@ -178,8 +183,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
     ResizeWindow(plan.window_width, plan.window_height);
   }
 
-  // bbr_render_scale: 0 = follow the Resolution row, 1-3 = fixed multiple of
-  // the game's 1280x720 frame.
+  // bbr_render_scale: 1-3, a fixed multiple of the game's 1280x720 frame.
   static int32_t RenderScalePreference() {
     return bbr::NormalizeRenderScale(bbr::ParseInt(
         rex::cvar::GetFlagByName("bbr_render_scale"), bbr::kRenderScaleDefault));
@@ -200,9 +204,9 @@ class BoomBoomRocketApp : public rex::ReXApp {
   // changed. Runs on the guest thread (Settings rows); never on the UI thread,
   // because the rebuild waits for the GPU command thread. (SetFlagByName
   // reports success, not change, so compare.)
-  static bool ApplyRenderScaleLocked(int32_t automatic_scale) {
+  static bool ApplyRenderScaleLocked() {
     BoomBoomRocketApp* app = current_instance_;
-    const int32_t scale = bbr::EffectiveRenderScale(RenderScalePreference(), automatic_scale);
+    const int32_t scale = RenderScalePreference();
     if (bbr::ParseInt(rex::cvar::GetFlagByName("resolution_scale"), 1) == scale ||
         !rex::cvar::SetFlagByName("resolution_scale", std::to_string(scale))) {
       return false;
@@ -245,7 +249,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
     const std::string_view setting(row->setting);
     if (setting == "bbr_render_scale") {
       std::lock_guard<std::mutex> lock(render_scale_mutex_);
-      ApplyRenderScaleLocked(bbr::AutoRenderScaleForHeight(CurrentOutputHeight()));
+      ApplyRenderScaleLocked();
     } else if (setting == "bbr_aspect_ratio") {
       ApplyAspectChoiceLive();
     } else if (setting == "present_effect") {
@@ -277,13 +281,12 @@ class BoomBoomRocketApp : public rex::ReXApp {
     bbr::AspectPlan plan;
     bool changed = ApplyAspectPlan(uint32_t(std::max(height, 0)), &plan);
 
-    // `scale` is the row's automatic scale (720p 1x, 1080p/1440p 2x, 4K 3x).
-    // It is used only when the Render Scale row is Auto; the
-    // default is a fixed 1x. A changed scale rebuilds the scale-dependent
-    // graphics resources immediately.
+    // The render scale is the Render Scale row's own choice (1x default); the
+    // Resolution row no longer changes it, so `scale` is unused.
+    (void)scale;
     {
       std::lock_guard<std::mutex> lock(render_scale_mutex_);
-      changed |= ApplyRenderScaleLocked(scale);
+      changed |= ApplyRenderScaleLocked();
     }
 
     if (changed) {
@@ -708,15 +711,13 @@ class BoomBoomRocketApp : public rex::ReXApp {
                       rex::cvar::HasNonDefaultValue("video_mode_height"));
       ApplyAspectPresenter(plan);
 
-      // Configs from before the Render scale option saved the Resolution
-      // row's scale directly. Keep that behaviour (Auto) for them; new
-      // installs default to a fixed 1x.
-      if (!rex::cvar::HasNonDefaultValue("bbr_render_scale") &&
-          rex::cvar::HasNonDefaultValue("resolution_scale")) {
-        rex::cvar::SetFlagByName("bbr_render_scale", std::to_string(bbr::kRenderScaleAuto));
+      // Render Scale offers 1x, 2x and 3x. A config saved with the old Auto
+      // choice (0) or any other value is moved to 1x here (saved with the next
+      // settings change).
+      const int32_t scale = RenderScalePreference();
+      if (bbr::ParseInt(rex::cvar::GetFlagByName("bbr_render_scale"), scale) != scale) {
+        rex::cvar::SetFlagByName("bbr_render_scale", std::to_string(scale));
       }
-      const int32_t scale = bbr::EffectiveRenderScale(
-          RenderScalePreference(), bbr::AutoRenderScaleForHeight(CurrentOutputHeight()));
       rex::cvar::SetFlagByName("resolution_scale", std::to_string(scale));
     }
     // The title-local driver supplies the requested mappings. Do not also run
@@ -1199,7 +1200,8 @@ class BoomBoomRocketApp : public rex::ReXApp {
         L"IDS_PC_ASPECT_21X9 = 21:9 (Restart)\r\n"
         L"IDS_PC_ASPECT_32X9 = 32:9 (Restart)\r\n"
         L"IDS_PCGRAPH = Graphics\r\n"
-        L"IDS_PC_RUN_SETUP = Run Setup";
+        L"IDS_PC_RUN_SETUP = Run Setup\r\n"
+        L"IDS_PC_CHECK_UPDATES = Check for Updates";
 
     for (const wchar_t* language_file : language_files) {
       const auto ini_path =

@@ -19,10 +19,11 @@ namespace Bbr.Launcher {
                 AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling",false);
                 AppContext.SetSwitch("Switch.System.IO.BlockLongPaths",false);
                 var game=new PortableGame(AppDomain.CurrentDomain.BaseDirectory);
-                bool manage=false,dlcOnly=false,setup=false;string input=null;Process runningGame=null;
+                bool manage=false,dlcOnly=false,setup=false,updates=false;string input=null;Process runningGame=null;
                 foreach(string arg in args) {
                     if(arg=="--manage")manage=true;
                     else if(arg=="--dlc"){manage=true;dlcOnly=true;}
+                    else if(arg=="--updates")updates=true; // Settings > Check for Updates.
                     else if(arg=="--setup")setup=true; // Settings > Run Setup: first-launch window again.
                     else if(arg.StartsWith("--wait-pid=")) {
                         int pid;if(!int.TryParse(arg.Substring(11),out pid))throw new ArgumentException("Invalid game process.");
@@ -40,6 +41,15 @@ namespace Bbr.Launcher {
                         }catch(ArgumentException){runningGame=null;} // Game already exited.
                     }else if(input==null&&(File.Exists(arg)||Directory.Exists(arg)))input=arg;
                     else throw new ArgumentException("Use Boom Boom Rocket.exe [package-or-folder], --setup or --manage.");
+                }
+                if(updates) {
+                    // One update window at a time, however often the row is pressed.
+                    bool first;
+                    using(var single=new System.Threading.Mutex(true,"BoomBoomRocket.CheckForUpdates",out first)) {
+                        if(!first)return 0;
+                        Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+                        Application.Run(new UpdateForm(UpdateForm.CurrentVersion(game.Resources)){RunningGame=runningGame});return 0;
+                    }
                 }
                 // A custom save folder on a disconnected drive opens setup instead,
                 // so the player can reconnect it or pick another folder.

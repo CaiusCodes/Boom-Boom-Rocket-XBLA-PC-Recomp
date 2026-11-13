@@ -102,6 +102,7 @@ uint32_t BBR_BeginUiScript(const char* name, uint8_t* base) {
 
 void BBR_OpenDlcImporter() { BoomBoomRocketApp::OpenDlcImporter(); }
 void BBR_RunSetup() { BoomBoomRocketApp::OpenSetup(); }
+void BBR_CheckForUpdates() { BoomBoomRocketApp::OpenUpdateCheck(); }
 
 bool BBR_ReadNativeHelp(uint8_t* data, uint32_t& size) {
   return bbr::native_help_reader.Read({data,512},size);
@@ -177,11 +178,14 @@ void BBR_SetPcResolution(
 }
 
 // PC rows built by the generated hook (recomp.2): 0-9 on the Graphics page
-// (see graphics_options.h for 4-8), 10 (Run Setup) on the Settings page.
+// (see graphics_options.h for 4-8), 10 (Run Setup) and 11 (Check for Updates)
+// on the Settings page.
 float BBR_SettingsRowY(uint32_t row) { return bbr::SettingsRowY(row); }
 float BBR_RunSetupRowY(float help_y) { return bbr::RunSetupRowY(help_y); }
+float BBR_CheckUpdatesRowY(float help_y) { return bbr::CheckUpdatesRowY(help_y); }
 uint32_t BBR_PcRowTitle(uint32_t row) {
   if (row == 10) return bbr::text::kRunSetup;
+  if (row == 11) return bbr::text::kCheckUpdates;
   const auto* graphics = bbr::GraphicsRowFor(row);
   return graphics ? graphics->title_id : 1;  // IDS_NOWT
 }
