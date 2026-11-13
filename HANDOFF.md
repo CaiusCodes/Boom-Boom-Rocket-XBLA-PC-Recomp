@@ -363,7 +363,8 @@ Diagnostics:
 - Relevant saved flags: `bbr_timing_offset_ms` (clamped -200..200),
   `bbr_rocket_labels` and `bbr_player_two_rocket_labels` (-1 automatic, 0 none,
   1 arrows, 2 ABXY), `bbr_player_one_name`, `bbr_player_two_name`, `fullscreen`,
-  `vsync`. VSync defaults on. Names are assigned once, not each launch.
+  `vsync`. VSync defaults on. Names are assigned once, not each launch; player
+  1 can change theirs in game (Settings > Player Name, below).
   Graphics options (Settings rows) are listed in section 7; new installs start at
   `bbr_render_scale = 1` and `anisotropic_override = -1` from `defaults.toml`.
 - Aspect ratio (Graphics page or config, live): `bbr_aspect_ratio` = `16:9`
@@ -436,6 +437,22 @@ the guest video mode stays 16:9 either way.
   SDK patches that supported them (`present_source_aspect`, exact 4:3 modes
   reported as non-widescreen) are kept but unused; the app always sets
   `present_source_aspect = 0`. Old configs with those values fall back to 16:9.
+
+**Player Name (Help & Options > Settings, PC row 12, below Check for
+Updates).** Left/right scrolls the built-in names (`kBuiltInPlayerNames` in
+`src/player_name_options.h`, which `tests/player_name_test.cpp` checks against
+`setup/PlayerNames.txt` as Setup filters it: 81 usable names) and saves
+`bbr_player_one_name` at once. Choice 0 is the typed name: "Type a Name" until
+one exists, "Custom Name" for a name typed this run, and the name itself after
+a restart (the game loads its text at startup, so `UpdateSavedPlayerNameText`
+rewrites the value of `IDS_PC_NAME_SAVED` in each language file from
+`OnPostSetup`, after the config loads). A (E on the keyboard) or a click on the row opens a
+small ImGui text box (`src/player_name_dialog.h`); `BBR_EditPlayerName` waits
+on the guest thread until it closes, so the game takes no input meanwhile.
+Enter/OK saves, Escape/Cancel or B/Back on a controller (on release) cancels.
+Labels are `setup/PcStrings.txt` lines 109-193 (IDs 0x189-0x1E5): Player Name,
+Type a Name, Custom Name, the saved name, then `IDS_PC_NAME_000`... one per
+built-in name. Player 2's name is still config-only.
 
 **Graphics page (Help & Options > Graphics).** Every display option is a row
 on its own Graphics page; no hotkey opens a menu (the SDK's F3/F4/F7/Backtick

@@ -178,27 +178,46 @@ void BBR_SetPcResolution(
 }
 
 // PC rows built by the generated hook (recomp.2): 0-9 on the Graphics page
-// (see graphics_options.h for 4-8), 10 (Run Setup) and 11 (Check for Updates)
-// on the Settings page.
+// (see graphics_options.h for 4-8), 10 (Run Setup), 11 (Check for Updates)
+// and 12 (Player Name, see player_name_options.h) on the Settings page.
+static constexpr uint32_t kPlayerNameRow = 12;
 float BBR_SettingsRowY(uint32_t row) { return bbr::SettingsRowY(row); }
 float BBR_RunSetupRowY(float help_y) { return bbr::RunSetupRowY(help_y); }
 float BBR_CheckUpdatesRowY(float help_y) { return bbr::CheckUpdatesRowY(help_y); }
+float BBR_PlayerNameRowY(float help_y) {
+  return bbr::CheckUpdatesRowY(help_y) + bbr::kSettingsRowSpacing;
+}
+bool BBR_EditPlayerName() { return BoomBoomRocketApp::EditPlayerName(); }
 uint32_t BBR_PcRowTitle(uint32_t row) {
   if (row == 10) return bbr::text::kRunSetup;
   if (row == 11) return bbr::text::kCheckUpdates;
+  if (row == kPlayerNameRow) return bbr::text::kPlayerName;
   const auto* graphics = bbr::GraphicsRowFor(row);
   return graphics ? graphics->title_id : 1;  // IDS_NOWT
 }
 uint32_t BBR_PcRowChoiceCount(uint32_t row) {
+  if (row == kPlayerNameRow) return bbr::kPlayerNameChoiceCount;
   const auto* graphics = bbr::GraphicsRowFor(row);
   return graphics ? graphics->count : 0;
 }
 uint32_t BBR_PcRowChoiceText(uint32_t row, uint32_t choice) {
+  if (row == kPlayerNameRow) {
+    return bbr::PlayerNameChoiceText(choice, BoomBoomRocketApp::TypedPlayerName(),
+                                     BoomBoomRocketApp::LaunchSavedPlayerName());
+  }
   const auto* graphics = bbr::GraphicsRowFor(row);
   return graphics && choice < graphics->count ? graphics->choices[choice].text_id : 1;
 }
-uint32_t BBR_PcRowChoice(uint32_t row) { return BoomBoomRocketApp::GetPcGraphicsChoice(row); }
+uint32_t BBR_PcRowChoice(uint32_t row) {
+  if (row == kPlayerNameRow) return bbr::PlayerNameChoice(bbr::PlayerName(0));
+  return BoomBoomRocketApp::GetPcGraphicsChoice(row);
+}
 void BBR_SetPcRowChoice(uint32_t row, uint32_t choice) {
+  if (row == kPlayerNameRow) {
+    if (auto name = bbr::PlayerNameForChoice(choice, BoomBoomRocketApp::TypedPlayerName()))
+      BoomBoomRocketApp::SetPlayerName(*name);
+    return;
+  }
   BoomBoomRocketApp::SetPcGraphicsChoice(row, choice);
 }
 

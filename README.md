@@ -98,6 +98,8 @@ The full keyboard and gamepad layouts are shown in-game under **Help & Options �
 
 In Settings, left click cycles a value, E or A saves, and right click or Esc goes back.
 
+To change your player name, go to **Help & Options → Settings → Player Name**. Left and right pick a name from the built-in list. Press E or A, or click the row, to type your own (up to 15 letters, numbers, spaces, `-` or `_`). Enter saves it, and Esc or B cancels.
+
 ![Help & Options](docs/screenshots/help-options.png)
 
 ![Settings](docs/screenshots/settings.png)

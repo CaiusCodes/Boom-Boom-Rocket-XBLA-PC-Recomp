@@ -18,6 +18,7 @@ static unsigned g_bbr_mouse_steps=0;
 static bbr::SongWheel g_bbr_song_wheel;
 static bbr::SpinnerClickCycle g_bbr_settings_click_cycle;
 bool BBR_IsSettingsScreen();
+bool BBR_IsPlayerNameSpinner(uint32_t object);  // Settings > Player Name.
 bool BBR_TakeSettingsClickCycle(uint32_t object) {
     return g_bbr_settings_click_cycle.Take(object);
 }
@@ -190,7 +191,8 @@ static void BBR_MouseUiFrame(PPCContext& ctx,uint8_t* base,uint32_t manager) {
         }
         if(g_bbr_mouse_pending.click) {
             const uint32_t count=REX_LOAD_U32(object+696);
-            if(count==1) action(0x820049B8); // Reset display
+            // Reset display etc., and Player Name (a click opens its text box).
+            if(count==1 || BBR_IsPlayerNameSpinner(object)) action(0x820049B8);
             else if(BBR_IsSettingsScreen() && !REX_LOAD_U8(0x821A1D0D)) {
                 g_bbr_settings_click_cycle.Arm(object);
                 action(0x82004658); // Advance, regardless of click position.

@@ -18,7 +18,7 @@ The four original manual-edit locations are:
   session-start hooks for timing calibration.
 - `boom_boom_rocket_recomp.1.cpp`: main/pause descriptor filtering; physical-pad
   hints and title prompt; mouse row/popup bounds; settings click-cycle callback.
-- `boom_boom_rocket_recomp.2.cpp`: native PC-setting rows (display, graphics, reset on the Graphics page; Run Setup on Settings) and selection bridge;
+- `boom_boom_rocket_recomp.2.cpp`: native PC-setting rows (display, graphics, reset on the Graphics page; Run Setup, Check for Updates and Player Name on Settings) and selection bridge;
   calibration and rocket-label persistence; mouse frame handling; title/gameplay/
   song-screen detection; authored help/Lua reader hooks; offline Download Content
   action routing. Existing functional changes are preserved.

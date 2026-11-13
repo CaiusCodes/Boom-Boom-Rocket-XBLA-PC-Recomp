@@ -31,11 +31,14 @@
 #include "graphics_backend.h"
 #include "graphics_options.h"
 #include "title_screen_version.h"
+#include "player_name_dialog.h"
+#include "player_names.h"
 #include "user_data_location.h"
 #include "keyboard_driver.h"
 #include "runtime_shortcuts.h"
 #include "local_multiplayer.h"
 #include <rex/input/input_system.h>
+#include <rex/thread.h>
 
 #pragma comment(lib, "Comdlg32.lib")
 #pragma comment(lib, "Shell32.lib")
@@ -50,6 +53,10 @@ class BoomBoomRocketApp : public rex::ReXApp {
 
   inline static BoomBoomRocketApp* current_instance_ = nullptr;
   inline static bool dlc_installed_ = false;
+  // Player Name: IDS_PC_NAME_SAVED's text this run, and the last typed name.
+  inline static std::string launch_saved_player_name_;
+  inline static std::string typed_player_name_;
+  inline static std::mutex player_name_mutex_;
   // Opens the portable root launcher with these arguments, then closes the game
   // normally; the launcher waits for this process to exit before it imports.
   // With keep_open the game stays running and the launcher closes it only once
@@ -93,6 +100,45 @@ class BoomBoomRocketApp : public rex::ReXApp {
   // Settings > Check for Updates: the launcher asks GitHub for the latest
   // release in its own small window. The game keeps running and nothing is
   // downloaded; a newer version only offers to open its release page.
+  // Settings > Player Name. Guest thread.
+  static void SetPlayerName(const std::string& name) {
+    const std::string normalized = bbr::NormalizePlayerName(name, 0);
+    {
+      std::lock_guard<std::mutex> lock(player_name_mutex_);
+      typed_player_name_ = bbr::RememberTypedName(normalized, typed_player_name_);
+    }
+    if (rex::cvar::SetFlagByName("bbr_player_one_name", normalized)) SavePcSettings();
+  }
+  static std::string TypedPlayerName() {
+    std::lock_guard<std::mutex> lock(player_name_mutex_);
+    return typed_player_name_;
+  }
+  static const std::string& LaunchSavedPlayerName() { return launch_saved_player_name_; }
+
+  // Shows the Player Name text box and waits for it to close, so the game
+  // takes no input meanwhile (the window keeps drawing). Guest thread.
+  // Returns true when a name was saved.
+  static bool EditPlayerName() {
+    BoomBoomRocketApp* app = current_instance_;
+    if (!app || !app->imgui_drawer()) return false;
+    auto closed = std::make_shared<rex::thread::Fence>();
+    auto result = std::make_shared<std::string>();
+    const std::string current = bbr::PlayerName(0);
+    if (!app->app_context().CallInUIThread([app, closed, result, current] {
+          auto* dialog = new BbrPlayerNameDialog(
+              app->imgui_drawer(), app->version_font_, current,
+              [result](std::string name) { *result = std::move(name); });
+          dialog->Then(closed.get());  // Signalled when the dialog is deleted.
+        })) {
+      return false;
+    }
+    closed->Wait();
+    if (result->empty()) return false;  // Cancelled.
+    SetPlayerName(*result);
+    REXLOG_CAT_INFO(rex::log::core(), "BBR: player name set to \"{}\"", bbr::PlayerName(0));
+    return true;
+  }
+
   static void OpenUpdateCheck() { OpenLauncher(L"--updates",L"Check for Updates",true); }
 
   static std::unique_ptr<rex::ui::WindowedApp> Create(
@@ -662,6 +708,9 @@ class BoomBoomRocketApp : public rex::ReXApp {
   }
 
   void OnPostSetup() override {
+    // The config is loaded now: label Player Name's typed-name choice.
+    UpdateSavedPlayerNameText(game_data_root());
+    typed_player_name_ = bbr::RememberTypedName(bbr::PlayerName(0), {});
     // Disable only the runtime bind dispatcher. Native game input has its own
     // listener; keeping ImGui preserves the title label and native Show FPS.
     auto keyboard = std::make_unique<BbrKeyboardDriver>();
@@ -1084,6 +1133,53 @@ class BoomBoomRocketApp : public rex::ReXApp {
     }
   }
 
+  // Settings > Player Name labels (setup/PcStrings.txt lines 109-193).
+  static std::wstring PlayerNameStrings() {
+    std::wstring lines =
+        L"IDS_PC_PLAYER_NAME = Player Name\r\n"
+        L"IDS_PC_NAME_TYPE = Type a Name\r\n"
+        L"IDS_PC_NAME_CUSTOM = Custom Name\r\n"
+        L"IDS_PC_NAME_SAVED = Custom Name";
+    for (size_t i = 0; i < bbr::kBuiltInPlayerNames.size(); ++i) {
+      const std::string line =
+          bbr::BuiltInNameStringKey(i) + " = " + std::string(bbr::kBuiltInPlayerNames[i]);
+      lines += L"\r\n" + std::wstring(line.begin(), line.end());  // ASCII only.
+    }
+    return lines;
+  }
+
+  // The game loads its text once, at startup, so IDS_PC_NAME_SAVED is set
+  // here to the typed name in use (or "Custom Name"). Only that line's value
+  // changes; every string ID stays where it is. Call after the config loads.
+  static void UpdateSavedPlayerNameText(const std::filesystem::path& assets_path) {
+    const std::string value = bbr::SavedNameText(bbr::PlayerName(0));
+    launch_saved_player_name_ = value;
+    const std::wstring line = L"IDS_PC_NAME_SAVED = " + std::wstring(value.begin(), value.end());
+    for (const wchar_t* language_file :
+         {L"English.ini", L"French.ini", L"german.ini", L"Italian.ini", L"spanish.ini"}) {
+      const auto ini_path = assets_path / "UI" / "Text" / language_file;
+      std::ifstream input(ini_path, std::ios::binary | std::ios::ate);
+      if (!input) continue;
+      const auto file_size = static_cast<std::size_t>(input.tellg());
+      if (file_size < 2 || (file_size % 2) != 0) continue;
+      input.seekg(0);
+      std::wstring text(file_size / 2, L'\0');
+      input.read(reinterpret_cast<char*>(text.data()), static_cast<std::streamsize>(file_size));
+      input.close();
+      if (text.empty() || text[0] != 0xFEFF) continue;
+      const auto start = text.find(L"\nIDS_PC_NAME_SAVED =");
+      if (start == std::wstring::npos) continue;
+      const auto label_start = start + 1;
+      const auto label_end = std::min(text.find_first_of(L"\r\n", label_start), text.size());
+      if (text.compare(label_start, label_end - label_start, line) == 0) continue;
+      text.replace(label_start, label_end - label_start, line);
+      std::ofstream output(ini_path, std::ios::binary | std::ios::trunc);
+      if (output)
+        output.write(reinterpret_cast<const char*>(text.data()),
+                     static_cast<std::streamsize>(text.size() * sizeof(wchar_t)));
+    }
+  }
+
   static void EnsurePcSettingStrings(
       const std::filesystem::path& assets_path) {
     const wchar_t* language_files[] = {
@@ -1095,7 +1191,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
     };
 
     const std::wstring pc_strings =
-        L"IDS_PC_DISPLAY_MODE = Display Mode\r\n"
+        std::wstring(L"IDS_PC_DISPLAY_MODE = Display Mode\r\n"
         L"IDS_PC_RESOLUTION = Resolution\r\n"
         L"IDS_PC_VSYNC = VSync\r\n"
         L"IDS_PC_FRAME_LIMIT = Show FPS\r\n"
@@ -1202,7 +1298,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
         L"IDS_PCGRAPH = Graphics\r\n"
         L"IDS_PC_RUN_SETUP = Run Setup\r\n"
         L"IDS_PC_CHECK_UPDATES = Check for Updates\r\n"
-        L"IDS_PC_SELECT_MUSIC = Select Music";
+        L"IDS_PC_SELECT_MUSIC = Select Music\r\n") + PlayerNameStrings();
 
     for (const wchar_t* language_file : language_files) {
       const auto ini_path =
