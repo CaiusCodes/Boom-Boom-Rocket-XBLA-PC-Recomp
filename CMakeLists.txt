@@ -59,6 +59,10 @@ set(BOOMBOOMROCKET_SOURCES
     src/main.cpp
     src/local_multiplayer.cpp
     src/visualiser_music.cpp
+    src/song_clock.cpp
+    src/frame_step.cpp
+    src/intro_skip.cpp
+    src/crash_report.cpp
 )
 
 if(WIN32)

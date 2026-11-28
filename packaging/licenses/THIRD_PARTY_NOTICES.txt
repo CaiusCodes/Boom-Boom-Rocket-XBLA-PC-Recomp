@@ -39,6 +39,10 @@ SDL3
 Project: Simple DirectMedia Layer (https://libsdl.org/)
 License: zlib
 The customized ReXGlue runtime uses SDL3. See LICENSE-SDL3.txt.
+Controller mappings (resources\gamecontrollerdb.txt) come from
+SDL_GameControllerDB (zlib); see LICENSE-SDL_GameControllerDB.txt.
+
+Some timing, input and start-up code: Copyright (c) 2026, CorrieDivitt and Boom Boom Rocket Revolution contributors, BSD 3-Clause (LICENSE-BoomBoomRocketRevolution.txt).
 
 The setup's StfsPackage.cs reader adapts the addressing algorithm used by
 Extract-STFS.ps1. The original extractor notice is retained above.

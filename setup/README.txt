@@ -114,6 +114,8 @@ SECURITY / LICENCES
 No admin privileges, system installation, packer or executable self-extraction.
 Executables are unsigned and may still trigger antivirus false positives. Do not
 disable antivirus protection. Check download origin and supplied SHA-256 checksums.
+If the game crashes, resources\logs holds a crash_<date>_<time>.txt and .dmp;
+attach them with the newest log when reporting it.
 Do not upload original game packages when reporting issues; redact local log paths.
 Our tooling/integration code is MIT; the original/translated game and its assets
 are not MIT. Third-party notices and licences are in licenses/. Matching dependency

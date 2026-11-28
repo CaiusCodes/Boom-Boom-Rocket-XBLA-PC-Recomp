@@ -23,7 +23,22 @@ foreach($file in $spec.files) {
  $text=[IO.File]::ReadAllText($path).Replace("`r`n","`n")
  $hash=Digest $text
  if($hash -eq $file.patchedSha256){continue}
- if($hash -ne $file.rawSha256){throw "Unexpected source revision: $($file.file). No files were changed."}
+ if($hash -ne $file.rawSha256) {
+  # A git checkout patched by an older manifest (for example the SDK under
+  # out/dependencies): take the file back to its committed revision, and use
+  # it only if that is exactly the expected raw source.
+  $restored=$false
+  if(Test-Path -LiteralPath (Join-Path $root '.git')) {
+   & git -C $root checkout HEAD -- $file.file 2>$null
+   if($LASTEXITCODE -eq 0) {
+    $text=[IO.File]::ReadAllText($path).Replace("`r`n","`n")
+    $hash=Digest $text
+    $restored=($hash -eq $file.rawSha256)
+   }
+  }
+  if(-not $restored){throw "Unexpected source revision: $($file.file). No files were changed."}
+  Write-Host "Restored the committed $($file.file) before patching it again."
+ }
  $lines=[Collections.Generic.List[string]]::new()
  $lines.AddRange([string[]]$text.Split([char]10))
  foreach($edit in ($file.edits | Sort-Object index -Descending)) {

@@ -37,6 +37,8 @@
 #include "keyboard_driver.h"
 #include "runtime_shortcuts.h"
 #include "local_multiplayer.h"
+#include "crash_report.h"
+#include "startup_guard.h"
 #include <rex/input/input_system.h>
 #include <rex/thread.h>
 
@@ -373,6 +375,8 @@ class BoomBoomRocketApp : public rex::ReXApp {
 
   // The graphics API chosen at startup ("d3d12" or "vulkan").
   inline static std::string gpu_backend_;
+  // Shader files removed by the startup guard this run (-1: none).
+  inline static std::intmax_t shader_cache_cleared_ = -1;
 
   // Vulkan counterpart of the D3D12 no-tearing VSync patch. The presenter only
   // picks modes the surface lists, in the order immediate, mailbox, FIFO
@@ -512,6 +516,10 @@ class BoomBoomRocketApp : public rex::ReXApp {
 
     paths.user_data_root = user_data_path;
     paths.cache_root = user_data_path / "cache";
+    // Crash reports beside the logs; shader cache guard before the runtime
+    // opens the cache (see src/startup_guard.h).
+    bbr::InstallCrashHandler(app_directory / "logs");
+    shader_cache_cleared_ = bbr::BeginStartupGuard(paths.cache_root);
 
     // ReXGlue preserves the Xbox 360 storage layout internally. Leave a
     // human-readable map beside it so portable installs are self-explanatory.
@@ -708,6 +716,19 @@ class BoomBoomRocketApp : public rex::ReXApp {
   }
 
   void OnPostSetup() override {
+    // The song clock now corrects for the host audio queue (src/song_clock.cpp),
+    // which an offset chosen on older builds was making up for. Start such
+    // offsets again from 0 once.
+    if (rex::cvar::GetFlagByName("bbr_audio_sync_offset_reset") != "1") {
+      if (std::atoi(rex::cvar::GetFlagByName("bbr_timing_offset_ms").c_str()) != 0) {
+        REXLOG_CAT_INFO(rex::log::core(),
+                        "BBR: timing offset {} ms reset to 0 for the audio-lag correction",
+                        rex::cvar::GetFlagByName("bbr_timing_offset_ms"));
+        rex::cvar::SetFlagByName("bbr_timing_offset_ms", "0");
+      }
+      rex::cvar::SetFlagByName("bbr_audio_sync_offset_reset", "1");
+      SavePcSettings();
+    }
     // The config is loaded now: label Player Name's typed-name choice.
     UpdateSavedPlayerNameText(game_data_root());
     typed_player_name_ = bbr::RememberTypedName(bbr::PlayerName(0), {});
@@ -738,6 +759,24 @@ class BoomBoomRocketApp : public rex::ReXApp {
   }
 
   void OnPreSetup(rex::RuntimeConfig& config) override {
+    bbr::LogStartInfo();
+    if (shader_cache_cleared_ >= 0) {
+      REXLOG_CAT_WARN(rex::log::core(),
+                      "BBR: the last start did not finish; cleared {} saved shader file(s)",
+                      shader_cache_cleared_);
+    }
+    {
+      // SDL controller mappings shipped beside the runtime (SDL_GameControllerDB).
+      // The SDK's default is a bare file name, which depends on the working folder.
+      wchar_t exe_path[MAX_PATH] = {};
+      GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+      const auto mappings = std::filesystem::path(exe_path).parent_path() / "gamecontrollerdb.txt";
+      std::error_code error;
+      // Set on every start, so a moved portable folder still finds its copy.
+      if (std::filesystem::is_regular_file(mappings, error)) {
+        rex::cvar::SetFlagByName("hid_mappings_file", mappings.string());
+      }
+    }
     config.gpu_plugin = "xenos";
     {
       // D3D12 unless this PC has no D3D12 GPU (or bbr_gpu_backend forces one).

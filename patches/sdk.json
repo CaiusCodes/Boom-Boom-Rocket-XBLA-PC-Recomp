@@ -239,17 +239,17 @@
     {
       "file": "src/graphics/command_processor.cpp",
       "rawSha256": "08EB7127374D639D05476E9CDA9751D70E93C295BE9F2169EEE53A56B00D1B55",
-      "patchedSha256": "060B68A6A2501783B3268E01728E7282562E6B5149E7A3B1DAB80B20AFF39FB3",
+      "patchedSha256": "A00E1786ABFC3610CBA20956F326D12752E8DE0529080FD79BA0BCDEFA3B7D86",
       "edits": [
         {
-          "index": 241,
+          "index": 239,
           "remove": 0,
           "insert": [
+            "}",
+            "",
             "bool CommandProcessor::ReinitializeContext() {",
             "  ShutdownContext();",
-            "  return SetupContext();",
-            "}",
-            ""
+            "  return SetupContext();"
           ]
         },
         {
@@ -257,6 +257,15 @@
           "remove": 0,
           "insert": [
             "  guest_frame_count_.fetch_add(1, std::memory_order_relaxed);"
+          ]
+        },
+        {
+          "index": 1174,
+          "remove": 6,
+          "insert": [
+            "        // BBR: yield instead of sleeping whole milliseconds. A sleep wakes up",
+            "        // to a couple of milliseconds late, which makes frame times uneven.",
+            "        rex::thread::MaybeYield();"
           ]
         }
       ]
@@ -660,8 +669,33 @@
     {
       "file": "src/graphics/graphics_system.cpp",
       "rawSha256": "26F2CC48303E1638C9E5A0C7C90D9C02902E6F678EF745339A9F6606BAE621AF",
-      "patchedSha256": "40987CFDC8024F4EB16E411B8D6F85853A2F9BB2177EAEC3C09604015E1785FE",
+      "patchedSha256": "105F2C8BDDC05813EBDC4595543AD09377BF171670EBE4DE1A91DB004A6D20FA",
       "edits": [
+        {
+          "index": 15,
+          "remove": 0,
+          "insert": [
+            "#include <chrono>",
+            "#include <cmath>"
+          ]
+        },
+        {
+          "index": 37,
+          "remove": 0,
+          "insert": [
+            "#if REX_PLATFORM_WIN32",
+            "// DwmFlush from dwmapi.h, declared here so this file needs no Windows headers.",
+            "extern \"C\" __declspec(dllimport) long __stdcall DwmFlush(void);",
+            "#pragma comment(lib, \"dwmapi.lib\")",
+            "#endif  // REX_PLATFORM_WIN32",
+            "",
+            "REXCVAR_DEFINE_BOOL(vblank_display_sync, true, \"GPU\",",
+            "                    \"With vsync on, tick the guest vblank on the display's own refresh (desktop \"",
+            "                    \"compositor) when the display runs at the guest refresh rate, instead of a \"",
+            "                    \"timer that drifts against it\");",
+            ""
+          ]
+        },
         {
           "index": 38,
           "remove": 2,
@@ -696,6 +730,99 @@
             "          command_processor_->SetDesiredSwapPostEffect(ParseSwapPostEffect(std::string(value)));",
             "        }",
             "      });"
+          ]
+        },
+        {
+          "index": 164,
+          "remove": 0,
+          "insert": [
+            "        // BBR: display sync. DwmFlush returns at the compositor's next vertical",
+            "        // blank. The first 30 returns measure the display's refresh; it is used",
+            "        // only when that matches the guest rate (a 144 Hz display keeps the",
+            "        // 60 Hz timer). A failure or returns that come at once (no",
+            "        // composition) fall back to the timer for good.",
+            "        using SteadyClock = std::chrono::steady_clock;",
+            "        bool display_sync_usable = true;",
+            "        bool display_sync_checked = false;",
+            "        uint32_t display_sync_misfires = 0;",
+            "        uint32_t display_sync_samples = 0;",
+            "        SteadyClock::time_point display_sync_start;"
+          ]
+        },
+        {
+          "index": 165,
+          "remove": 4,
+          "insert": [
+            "          const bool limited = REXCVAR_GET(vsync);",
+            "#if REX_PLATFORM_WIN32",
+            "          if (limited && display_sync_usable && REXCVAR_GET(vblank_display_sync)) {",
+            "            const auto before = SteadyClock::now();",
+            "            const long hr = DwmFlush();",
+            "            const auto after = SteadyClock::now();",
+            "            if (hr < 0) {",
+            "              display_sync_usable = false;",
+            "              REXGPU_INFO(\"GPU VSync: display sync unavailable, using the timer\");",
+            "              continue;",
+            "            }",
+            "            if (after - before < std::chrono::microseconds(300)) {",
+            "              if (++display_sync_misfires > 30) {",
+            "                display_sync_usable = false;",
+            "                REXGPU_INFO(\"GPU VSync: display sync returns at once, using the timer\");",
+            "              }",
+            "              rex::thread::Sleep(std::chrono::milliseconds(1));",
+            "              continue;",
+            "            }",
+            "            display_sync_misfires = 0;",
+            "            if (!display_sync_checked) {",
+            "              if (display_sync_samples++ == 0) {",
+            "                display_sync_start = after;",
+            "              } else if (display_sync_samples > 30) {",
+            "                const double period =",
+            "                    std::chrono::duration<double>(after - display_sync_start).count() /",
+            "                    double(display_sync_samples - 1);",
+            "                const double display_hz = period > 0.0 ? 1.0 / period : 0.0;",
+            "                display_sync_checked = true;",
+            "                if (std::abs(display_hz - refresh_rate_hz) > refresh_rate_hz * 0.04) {",
+            "                  display_sync_usable = false;",
+            "                }",
+            "                REXGPU_INFO(\"GPU VSync: display refresh {:.2f} Hz, guest {:.2f} Hz: {}\",",
+            "                            display_hz, refresh_rate_hz,",
+            "                            display_sync_usable ? \"ticking on the display\" : \"using the timer\");",
+            "              }",
+            "            }",
+            "            MarkVblank();",
+            "            last_frame_time = chrono::Clock::QueryGuestTickCount();",
+            "            continue;",
+            "          }",
+            "#endif  // REX_PLATFORM_WIN32",
+            "          // Timer: sleep while the next vblank is more than ~2 ms away, then",
+            "          // yield until it is due, so vblanks are evenly spaced instead of",
+            "          // landing on sleep boundaries.",
+            "          const uint64_t interval_ticks = limited ? vsync_interval_ticks : no_vsync_interval_ticks;",
+            "          const uint64_t current_time = chrono::Clock::QueryGuestTickCount();",
+            "          if (current_time - last_frame_time >= interval_ticks) {"
+          ]
+        },
+        {
+          "index": 171,
+          "remove": 0,
+          "insert": [
+            "            if (current_time - last_frame_time > 4 * interval_ticks) {",
+            "              last_frame_time = current_time;  // fell far behind: start again from now",
+            "            }",
+            "            continue;"
+          ]
+        },
+        {
+          "index": 172,
+          "remove": 1,
+          "insert": [
+            "          const uint64_t remaining = interval_ticks - (current_time - last_frame_time);",
+            "          if (remaining > guest_tick_frequency / 500) {",
+            "            rex::thread::Sleep(std::chrono::milliseconds(1));",
+            "          } else {",
+            "            rex::thread::MaybeYield();",
+            "          }"
           ]
         },
         {
@@ -1235,6 +1362,143 @@
           "remove": 0,
           "insert": [
             "    SpinPause();"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "include/rex/input/sdl/sdl_input_driver.h",
+      "rawSha256": "CD4D46E16F2AF2F3B924A337AEE17380319A078E5BDAE513BBE85C9DF4C87851",
+      "patchedSha256": "9E46E306FF78B738A1C49B38B9532020EE4CA5DACF6970F880AA524C9827BD8A",
+      "edits": [
+        {
+          "index": 17,
+          "remove": 0,
+          "insert": [
+            "#include <thread>"
+          ]
+        },
+        {
+          "index": 53,
+          "remove": 0,
+          "insert": [
+            "    // BBR: buttons pressed since the game last read this pad, and when each",
+            "    // went down (SDL nanosecond ticks). SDL events arrive in batches between",
+            "    // the game's reads, so a quick tap could go down and up unseen.",
+            "    uint16_t held_presses;",
+            "    uint64_t press_time_ns[16];"
+          ]
+        },
+        {
+          "index": 98,
+          "remove": 0,
+          "insert": [
+            "  // BBR: reads the pads every millisecond on their own thread, so button",
+            "  // events arrive when they happen, not when the UI thread next pumps events.",
+            "  std::thread poll_thread_;",
+            "  std::atomic<bool> poll_running_{false};",
+            "  void StopPollThread();"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/input/sdl/sdl_input_driver.cpp",
+      "rawSha256": "03E275C176B1710FF757A33DF3FED28F79FF70CC7B6574637AA6C22D8D457E64",
+      "patchedSha256": "1E22F4F49CFC3E636E55F8D23719779553822851241460ED8B3A224C0C7079FD",
+      "edits": [
+        {
+          "index": 12,
+          "remove": 0,
+          "insert": [
+            "#include <bit>",
+            "#include <chrono>"
+          ]
+        },
+        {
+          "index": 22,
+          "remove": 0,
+          "insert": [
+            "REXCVAR_DEFINE_BOOL(hid_sdl_poll_thread, true, \"Input\",",
+            "                    \"Read SDL pads every millisecond on their own thread (off: only when the UI \"",
+            "                    \"thread pumps events)\");"
+          ]
+        },
+        {
+          "index": 37,
+          "remove": 1,
+          "insert": [
+            "SDLInputDriver::~SDLInputDriver() { StopPollThread(); }",
+            "",
+            "void SDLInputDriver::StopPollThread() {",
+            "  poll_running_ = false;",
+            "  if (poll_thread_.joinable()) {",
+            "    poll_thread_.join();",
+            "  }",
+            "}"
+          ]
+        },
+        {
+          "index": 109,
+          "remove": 0,
+          "insert": [
+            "      // BBR: without this, SDL read the pads only when the UI thread pumped",
+            "      // events, which on a slow PC can be frames apart: presses arrived late",
+            "      // and quick ones were lost.",
+            "      if (REXCVAR_GET(hid_sdl_poll_thread) && !poll_running_.exchange(true)) {",
+            "        poll_thread_ = std::thread([this]() {",
+            "          while (poll_running_.load(std::memory_order_relaxed)) {",
+            "            SDL_UpdateGamepads();",
+            "            std::this_thread::sleep_for(std::chrono::milliseconds(1));",
+            "          }",
+            "        });",
+            "        REXLOG_INFO(\"SDL input: pads are read every millisecond on their own thread\");",
+            "      }"
+          ]
+        },
+        {
+          "index": 114,
+          "remove": 0,
+          "insert": [
+            "  // BBR: stop reading the pads before the gamepad subsystem goes away.",
+            "  StopPollThread();"
+          ]
+        },
+        {
+          "index": 195,
+          "remove": 0,
+          "insert": [
+            "  if (is_active && controller->held_presses) {",
+            "    // BBR: report every press since the last read, even one already released.",
+            "    // A press stays down until it has been read and kMinPressNs have passed",
+            "    // since it went down (the game may read more than once a frame).",
+            "    constexpr uint64_t kMinPressNs = 25'000'000;",
+            "    const uint16_t buttons_now = controller->state.gamepad.buttons;",
+            "    out_state->gamepad.buttons = static_cast<uint16_t>(buttons_now | controller->held_presses);",
+            "    const uint64_t now = SDL_GetTicksNS();",
+            "    uint16_t keep = 0;",
+            "    for (int b = 0; b < 16; ++b) {",
+            "      const uint16_t bit = static_cast<uint16_t>(1u << b);",
+            "      if ((controller->held_presses & bit) && now - controller->press_time_ns[b] < kMinPressNs) {",
+            "        keep |= bit;",
+            "      }",
+            "    }",
+            "    // A latched press that ends while the button is up changes the next read.",
+            "    if (static_cast<uint16_t>(controller->held_presses & ~keep & ~buttons_now) != 0) {",
+            "      controller->state_changed = true;",
+            "    }",
+            "    controller->held_presses = keep;",
+            "  }"
+          ]
+        },
+        {
+          "index": 585,
+          "remove": 0,
+          "insert": [
+            "    // BBR: keep the press visible even if its release arrives before the next read.",
+            "    controller.held_presses |= xbutton;",
+            "    controller.press_time_ns[std::countr_zero(static_cast<uint16_t>(xbutton))] =",
+            "        event.gbutton.timestamp;"
           ]
         }
       ]

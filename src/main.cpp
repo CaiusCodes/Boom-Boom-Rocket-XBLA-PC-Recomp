@@ -27,6 +27,8 @@ void BBR_SaveRocketLabels(uint32_t slot,int32_t value) {
 
 REXCVAR_DEFINE_INT32(bbr_timing_offset_ms, 0, "BBR/Gameplay",
                     "Hit timing offset in milliseconds; positive accepts later hits");
+REXCVAR_DEFINE_INT32(bbr_audio_sync_offset_reset, 0, "BBR/Gameplay",
+                    "1 once the timing offset was reset for the audio-lag correction");
 
 int32_t BBR_GetTimingOffset() {
   const auto value = rex::cvar::GetFlagByName("bbr_timing_offset_ms");

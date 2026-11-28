@@ -116,7 +116,7 @@ imported patches need upgrading. Existing label IDs must remain stable.
 | `setup/README.txt` | Current end-user README copied into portable builds |
 | `tools/` | SDK fetch/build, extraction, regeneration, patching, packaging and tests |
 | `patches/generated.json` | Hash-guarded changes to four of 16 generated files |
-| `patches/sdk.json` | Hash-guarded changes to 26 files of pinned upstream SDK |
+| `patches/sdk.json` | Hash-guarded changes to 28 files of pinned upstream SDK |
 | `generated/rexglue.cmake` | Required tracked build glue; despite its header, contains the project's regeneration target |
 | `generated/default/` | Ignored, reproducible translated game source; never commit |
 | `packaging/` | Runtime defaults, licence bundle, dependency-source instructions and prepared release notes |
@@ -395,7 +395,9 @@ Diagnostics:
   PC string entries, also checked by `Build-Launcher.ps1`); do not renumber/remove entries casually.
 - GPU plugin mismatch once prevented startup. Ship runtime/plugin from the same
   patched SDK; Build-Launcher checks GPU ABI 2 before packaging.
-- The smoke-test log warns that optional `gamecontrollerdb.txt` is absent; SDL3
+- Since 2026-11-28 the release ships `resources/gamecontrollerdb.txt`
+  (SDL_GameControllerDB, zlib, copied into `packaging/`); `OnPreSetup` points
+  `hid_mappings_file` at it. Before that the smoke-test log warned that optional `gamecontrollerdb.txt` was absent; SDL3
   still initializes with its built-in mappings. Unusual controllers may need
   additional mapping work. This was not tested with physical controllers here.
 - Guest shutdown can deadlock in runtime teardown. The current app flushes logs
@@ -414,7 +416,7 @@ Diagnostics:
   setup controls. Optional DLC lives in first setup and main-menu Download Content;
   Settings > Run Setup (2026-11-04, owner request) reopens the first-launch
   window instead of a separate Manage Game Files row.
-- Only 23 relevant SDK files are patched, not a copied shared SDK. Shared shooter,
+- Only the listed SDK files are patched, not a copied shared SDK. Shared shooter,
   network/LIVE/netplay, unrelated occlusion/timing hacks were intentionally omitted.
   libmspack uses its real source directory rather than Windows symlink placeholders.
 
@@ -508,6 +510,43 @@ no longer presents with `ALLOW_TEARING` (no tearing in fullscreen). On Vulkan th
 app clears `vulkan_allow_present_mode_immediate` while VSync is on (mailbox/FIFO,
 no tearing; applies when the swap chain is next created); guest
 vblank is still a 60 Hz software timer, see `docs/performance-investigation.md`.
+
+### Timing, input and start-up fixes (2026-11-28, untested)
+
+Written in the cloud: compile-checked against the SDK headers, never run.
+Test on a PC before a release. The BSD notice for the adapted code is in
+`packaging/licenses/` (owner's choice: no other credit).
+
+- `src/song_clock.cpp` (`sub_82080928`): smoothed song clock (fixes arrow
+  judder from the ~5 ms audio position steps) and, with `bbr_audio_sync`
+  (default on), the song time moved back by the host audio queue
+  (`audio_maxqframes` x 5.33 ms, 42.7 ms by default). At the end of a song or
+  in the fail slow-down the shift is handed back so the song still finishes.
+  Endurance keeps its measured tempo across laps and pauses. On first start
+  `OnPostSetup` resets a non-zero `bbr_timing_offset_ms` to 0 once
+  (`bbr_audio_sync_offset_reset = 1` records it). `bbr_smooth_song_clock` and
+  `bbr_audio_sync` are config-only switches for A/B tests.
+- `src/frame_step.cpp` (`sub_82077100`): the fade step (`0x821D4330`, set once
+  to 1/60 by the game) and the fail slow-down step (`0x821A0794`, 0.01 per
+  frame) follow the real frame time, so VSync off or a slow PC no longer
+  changes them. After 300 frames it ends the shader cache guard.
+- `src/startup_guard.h`: `cache/starting.txt` is written at each start; if it
+  is still there next time, `cache/shaders` is deleted (a crash during shader
+  translation can save garbage that kills every later start).
+- `src/intro_skip.cpp` (`sub_820A3FB0`, `sub_820A3DA8`): the UI clock runs 16x
+  until the title screen is requested (safety stop after 45 s). Always on;
+  `bbr_skip_intro = false` is a config-only escape hatch.
+- `src/crash_report.cpp`: unhandled exceptions and aborts write
+  `logs/crash_<date>_<time>.dmp` and `.txt` (newest five kept). The log starts
+  with Windows/CPU/memory. `bbr_crash_test = true` crashes on purpose.
+- SDK (`patches/sdk.json`): the SDL driver latches each button press until the
+  game has read it (at least 25 ms) and reads pads every 1 ms on a thread
+  (`hid_sdl_poll_thread`); the guest vblank ticks on `DwmFlush` when VSync is
+  on and the measured display rate is within 4% of the guest rate (else an
+  evener timer; `vblank_display_sync`); `WAIT_REG_MEM` yields instead of
+  sleeping. `Apply-SourcePatches.ps1` now restores a file from git when an
+  older manifest had patched it, so an existing `out/dependencies` checkout
+  can be patched again; run `tools/Build-Sdk.ps1`.
 
 ## 8. Prioritized next work
 

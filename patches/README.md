@@ -27,7 +27,10 @@ Compared with the known-working source, release regeneration removes only old
 ofstream tracing and its read-only diagnostic memory scans, and normalizes line
 endings. No AE118 tracing is added. Private before/after copies remain in `out/`.
 
-`sdk.json` patches 26 files of pinned ReXGlue: graphics context rebuild and guest
+`sdk.json` patches 28 files of pinned ReXGlue: SDL pad press latching and a
+1 ms pad poll thread (`hid_sdl_poll_thread`), guest vblank on the display's
+refresh when it matches the guest rate (`vblank_display_sync`) with an evener
+timer otherwise, `WAIT_REG_MEM` yielding instead of sleeping, graphics context rebuild and guest
 FPS count (GPU ABI 2), FPS overlay, config access/TOML escaping, window title and
 logical-size fitting, modal input capture, host FP exception masking (MXCSR rewritten only when needed), a pause hint in the critical-section spin loop, standalone
 title termination, keyboard keystroke merging when a connected controller is idle,

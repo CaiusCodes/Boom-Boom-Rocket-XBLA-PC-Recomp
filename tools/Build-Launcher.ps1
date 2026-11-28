@@ -27,6 +27,8 @@ public static class BbrLauncherGpuAbi {
 if([BbrLauncherGpuAbi]::Read((Join-Path $runtime 'rexgpu-xenos.dll')) -ne 2){throw 'The runtime requires an ABI 2 GPU plug-in.'}
 foreach($file in $runtimeFiles){Copy-Item -LiteralPath (Join-Path $runtime $file) -Destination $resources}
 Copy-Item -LiteralPath (Join-Path $root 'packaging/boom_boom_rocket.toml') -Destination (Join-Path $resources 'defaults.toml')
+# SDL controller mappings (SDL_GameControllerDB, zlib); the runtime loads them from beside itself.
+Copy-Item -LiteralPath (Join-Path $root 'packaging/gamecontrollerdb.txt') -Destination (Join-Path $resources 'gamecontrollerdb.txt')
 Copy-Item -LiteralPath (Join-Path $root 'setup/README.txt') -Destination $release
 Copy-Item -LiteralPath (Join-Path $root 'packaging/licenses') -Destination $release -Recurse
 $icon=Join-Path (Split-Path $release -Parent) 'game.ico'
@@ -46,7 +48,7 @@ $sources=@('setup/launcher/Program.cs','setup/launcher/ImportForm.cs','setup/lau
 & $compiler /nologo /target:winexe /platform:x64 /optimize+ /debug- /define:BBR_PORTABLE_LAUNCHER "/out:$exe" "/win32icon:$icon" "/win32manifest:$root/setup/app.manifest" /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Web.Extensions.dll "/resource:$strings,Bbr.PcStrings" "/resource:$root/setup/PlayerNames.txt,Bbr.PlayerNames" "/resource:$icon,Bbr.GameIcon" @sources
 if($LASTEXITCODE -ne 0){throw 'Launcher compilation failed.'}
 $manifest=[ordered]@{schemaVersion=2;product='Boom Boom Rocket XBLA PC Recomp';version=$ReleaseVersion;xboxTitleId='5841086A';pathsRelativeTo='launcherDirectory';entryPoint='Boom Boom Rocket.exe';resources='resources';gameAssets='resources/assets';configuration='resources/boom_boom_rocket.toml';userData='resources/userdata';bundlesOriginalGameContent=$false;files=@()}
-foreach($file in @('Boom Boom Rocket.exe')+@($runtimeFiles|ForEach-Object{'resources/'+$_})+@('resources/defaults.toml')){
+foreach($file in @('Boom Boom Rocket.exe')+@($runtimeFiles|ForEach-Object{'resources/'+$_})+@('resources/defaults.toml','resources/gamecontrollerdb.txt')){
  $path=Join-Path $release $file
  $manifest.files+=@{path=$file;sha256=(Get-FileHash -LiteralPath $path).Hash;size=(Get-Item -LiteralPath $path).Length}
 }
