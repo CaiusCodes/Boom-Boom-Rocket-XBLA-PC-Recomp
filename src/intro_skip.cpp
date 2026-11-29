@@ -13,7 +13,8 @@
 //   sub_820A3FB0(timer): per-frame UI clock, writes the delta seconds to +8.
 //   sub_820A3DA8(screen manager, name): Screen.SetNextScreen from Lua.
 //
-// bbr_skip_intro = false (config only) shows the screens at normal speed.
+// Off by default and not in the menus for now (owner's choice, 2026-11-29);
+// bbr_skip_intro = true in the config turns it on for testing.
 
 #include "generated/default/boom_boom_rocket_init.h"
 
@@ -27,7 +28,7 @@
 #include <cstdint>
 #include <cstring>
 
-REXCVAR_DEFINE_BOOL(bbr_skip_intro, true, "BBR/Gameplay",
+REXCVAR_DEFINE_BOOL(bbr_skip_intro, false, "BBR/Gameplay",
                     "Fast-forward the start-up logo and legal screens");
 
 REX_EXTERN(__imp__sub_820A3FB0);

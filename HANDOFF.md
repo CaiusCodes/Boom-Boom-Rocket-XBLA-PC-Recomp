@@ -550,8 +550,9 @@ Test on a PC before a release. The BSD notice for the adapted code is in
   is still there next time, `cache/shaders` is deleted (a crash during shader
   translation can save garbage that kills every later start).
 - `src/intro_skip.cpp` (`sub_820A3FB0`, `sub_820A3DA8`): the UI clock runs 16x
-  until the title screen is requested (safety stop after 45 s). Always on;
-  `bbr_skip_intro = false` is a config-only escape hatch.
+  until the title screen is requested (safety stop after 45 s). Off by
+  default and hidden (no menu row) since 2026-11-29 at the owner's request;
+  `bbr_skip_intro = true` in the config turns it on for testing.
 - `src/crash_report.cpp`: unhandled exceptions and aborts write
   `logs/crash_<date>_<time>.dmp` and `.txt` (newest five kept). The log starts
   with Windows/CPU/memory. `bbr_crash_test = true` crashes on purpose.
