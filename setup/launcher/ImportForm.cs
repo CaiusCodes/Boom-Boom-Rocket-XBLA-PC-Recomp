@@ -205,11 +205,14 @@ namespace Bbr.Setup {
             }
         }
         async Task Browse(bool addon) {
-            using(var picker=new OpenFileDialog{Title=addon?"Choose Boom Boom Rock Pack DLC":"Choose your original Boom Boom Rocket package",Filter="Xbox 360 package (all files)|*.*",CheckFileExists=true,RestoreDirectory=true,InitialDirectory=game.Root})
+            using(var picker=new OpenFileDialog{Title=addon?"Choose Boom Boom Rock Pack DLC":"Choose your original Boom Boom Rocket package",Filter="Xbox 360 package or default.xex (all files)|*.*",CheckFileExists=true,RestoreDirectory=true,InitialDirectory=game.Root})
                 if(picker.ShowDialog(this)==DialogResult.OK)await SelectInput(picker.FileName,addon);
         }
         internal async Task SelectInput(string path,bool addon,bool detect=false) {
             if(busy)return;
+            // An unpacked copy (default.xex or the folder holding it).
+            string unpacked=!addon?PortableGame.UnpackedFolder(path):null;
+            if(unpacked!=null){await ImportUnpacked(unpacked);return;}
             if(Directory.Exists(path)) {
                 string legacy=!addon&&!game.Ready()?game.LegacyResources(path):null;
                 if(legacy!=null){await Run(token=>{game.Adopt(legacy,Report,token);if(pendingDlc!=null){game.Import(pendingDlc,true,Report,token);pendingDlc=null;}},true);return;}
@@ -231,6 +234,14 @@ namespace Bbr.Setup {
             choices.Items.Clear();choiceDlc=addon;choices.Visible=found.Count>1;
             foreach(string candidate in found)choices.Items.Add(new PackageChoice{Path=candidate});
             status.Text=found.Count>1?"Multiple compatible packages found. Click the one to import.":addon?"No compatible Rock Pack DLC found. Browse for a DLC package or drop another folder.":"Choose your original package to start. DLC is optional and can be added later.";
+        }
+        async Task ImportUnpacked(string folder) {
+            if(!manage&&!rerun&&game.Ready()){status.Text="Game package already imported. Add optional DLC, or click Play.";return;}
+            await Run(token=>{
+                if(GameOpen){InstallEngine.ValidateSupportedXex(Path.Combine(folder,"default.xex"));CloseRunningGame(token);game.Prepare(Report,token);}
+                game.ImportFolder(folder,Report,token);
+                if(pendingDlc!=null){game.Import(pendingDlc,true,Report,token);pendingDlc=null;}
+            },true);
         }
         async Task Import(string path,bool addon) {
             if(!addon&&!manage&&!rerun&&game.Ready()){status.Text="Game package already imported. Add optional DLC, or click Play.";return;}

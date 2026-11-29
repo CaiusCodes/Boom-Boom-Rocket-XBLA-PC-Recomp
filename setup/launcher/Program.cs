@@ -15,13 +15,25 @@ using Bbr.Setup;
 namespace Bbr.Launcher {
     internal static class Program {
         [STAThread] static int Main(string[] args) {
+            AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling",false);
+            AppContext.SetSwitch("Switch.System.IO.BlockLongPaths",false);
+            if(Array.IndexOf(args,"--prepare")>=0)return Prepare.Run(args);
             try {
-                AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling",false);
-                AppContext.SetSwitch("Switch.System.IO.BlockLongPaths",false);
                 var game=new PortableGame(AppDomain.CurrentDomain.BaseDirectory);
                 bool manage=false,dlcOnly=false,setup=false,updates=false;string input=null;Process runningGame=null;
-                foreach(string arg in args) {
-                    if(arg=="--manage")manage=true;
+                for(int i=0;i<args.Length;i++) {
+                    string arg=args[i];
+                    if(arg=="--prepare")continue; // Handled above.
+                    else if(arg=="--game"||arg.StartsWith("--game=")) {
+                        // RecompLauncher / shortcuts: the player's copy (a package,
+                        // a folder, or an unpacked default.xex or its folder).
+                        string value=arg=="--game"?(i+1<args.Length?args[++i]:null):arg.Substring(7);
+                        if(string.IsNullOrWhiteSpace(value)||!(File.Exists(value)||Directory.Exists(value)))throw new ArgumentException("--game needs the path to your game package, its folder, default.xex or its folder.");
+                        input=value;
+                    }
+                    else if(arg=="--fullscreen")game.RuntimeArguments="--fullscreen=true";
+                    else if(arg=="--windowed")game.RuntimeArguments="--fullscreen=false";
+                    else if(arg=="--manage")manage=true;
                     else if(arg=="--dlc"){manage=true;dlcOnly=true;}
                     else if(arg=="--updates")updates=true; // Settings > Check for Updates.
                     else if(arg=="--setup")setup=true; // Settings > Run Setup: first-launch window again.
@@ -40,7 +52,7 @@ namespace Bbr.Launcher {
                             if(!string.Equals(runningGame.MainModule.FileName,Path.Combine(game.Resources,"boom_boom_rocket.exe"),StringComparison.OrdinalIgnoreCase)){runningGame.Dispose();throw new IOException("Not this installation's game process.");}
                         }catch(ArgumentException){runningGame=null;} // Game already exited.
                     }else if(input==null&&(File.Exists(arg)||Directory.Exists(arg)))input=arg;
-                    else throw new ArgumentException("Use Boom Boom Rocket.exe [package-or-folder], --setup or --manage.");
+                    else throw new ArgumentException("Use Boom Boom Rocket.exe [--game] [package-or-folder], --fullscreen, --windowed, --setup, --manage or --prepare --game <path>.");
                 }
                 if(updates) {
                     // One update window at a time, however often the row is pressed.

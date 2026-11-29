@@ -30,6 +30,9 @@ namespace Bbr.Setup {
     internal sealed class PortableGame {
         internal const int AssetPatchVersion=1;
         internal readonly string Root,Resources,Assets;
+        // Passed to the runtime on Play: only the window choice from the
+        // launcher's --fullscreen / --windowed, never arbitrary arguments.
+        internal string RuntimeArguments;
         readonly JavaScriptSerializer json=new JavaScriptSerializer();
         [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
         static extern bool MoveFileEx(string source,string target,uint flags);
@@ -172,6 +175,17 @@ namespace Bbr.Setup {
                     if(hash!=InstallEngine.SupportedXexSha256)throw new InvalidDataException("Unsupported Boom Boom Rocket executable revision. Your installed game has not been changed.");
                 }
             }
+        }
+        // An unpacked copy: a folder that holds default.xex and the game's files
+        // directly (as Xbox package tools leave them), or default.xex itself.
+        // Returns that folder, or null when the path is not an unpacked copy.
+        internal static string UnpackedFolder(string path) {
+            try {
+                string full=Path.GetFullPath(path).TrimEnd('\\');
+                string folder=File.Exists(full)&&Path.GetFileName(full).Equals("default.xex",StringComparison.OrdinalIgnoreCase)?Path.GetDirectoryName(full):
+                    Directory.Exists(full)?full:null;
+                return folder!=null&&InstallEngine.RequiredAssets.All(p=>File.Exists(Path.Combine(folder,p)))?folder:null;
+            }catch(ArgumentException){return null;}catch(NotSupportedException){return null;}catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
         }
         // Automatic lookup is top-level only. Explicit folder selection permits
         // bounded nesting for normal Xbox content directories; never scan drives.
@@ -318,6 +332,44 @@ namespace Bbr.Setup {
                 }finally {if(!File.Exists(JournalPath)&&Directory.Exists(stage))Remove(stage);}
             }
         }
+        // Imports an unpacked copy (see UnpackedFolder) the same way as a base
+        // package: copied into a stage, label-patched, then committed. The
+        // player's folder is only read, never changed.
+        internal void ImportFolder(string folder,Action<int,string> report,CancellationToken cancel) {
+            folder=UnpackedFolder(folder);
+            if(folder==null)throw new InvalidDataException("That folder is missing required game files. Choose the folder that holds default.xex.");
+            if(SamePath(folder,Resources)||Inside(folder,Resources)||Inside(Resources,folder))
+                throw new IOException("Move the unpacked game files into their own folder, outside this launcher's resources folder.");
+            using(Lock()) {
+                CheckNotRunning();RecoverLocked();
+                report(0,"Checking default.xex");
+                InstallEngine.ValidateSupportedXex(Path.Combine(folder,"default.xex"));cancel.ThrowIfCancellationRequested();
+                var files=new List<string>();var pending=new Stack<string>();pending.Push(folder);
+                while(pending.Count>0) {
+                    cancel.ThrowIfCancellationRequested();
+                    string current=pending.Pop();Paths.CheckParents(current);
+                    files.AddRange(Directory.EnumerateFiles(current));
+                    foreach(string child in Directory.EnumerateDirectories(current))
+                        if((File.GetAttributes(child)&FileAttributes.ReparsePoint)==0)pending.Push(child);
+                    if(files.Count>20000)throw new IOException("Too many files. Choose the folder that holds default.xex directly.");
+                }
+                string stage=NewStage();
+                try {
+                    var replacements=new Dictionary<string,string>();string data=Path.Combine(stage,"data");
+                    for(int i=0;i<files.Count;i++) {
+                        cancel.ThrowIfCancellationRequested();
+                        string relative=files[i].Substring(folder.Length+1),target=Paths.Child(data,relative);
+                        report(i*90/files.Count,"Importing "+relative);
+                        Directory.CreateDirectory(Path.GetDirectoryName(target));File.Copy(files[i],target,false);
+                    }
+                    if(!InstallEngine.RequiredAssets.All(p=>File.Exists(Path.Combine(data,p))))throw new InvalidDataException("The folder is missing required game files.");
+                    InstallEngine.ValidateSupportedXex(Path.Combine(data,"default.xex"));InstallEngine.PatchLabels(data);
+                    replacements.Add("assets",data);
+                    FreshConfig(stage,replacements);AddManifest(stage,replacements,CurrentManifest());
+                    report(95,"Finishing import...");Commit(stage,replacements,cancel);report(100,"Ready to play.");
+                }finally {if(!File.Exists(JournalPath)&&Directory.Exists(stage))Remove(stage);}
+            }
+        }
         internal string LegacyResources(string selectedRoot) {
             foreach(string candidate in new[]{Path.Combine(selectedRoot,"resources"),Path.Combine(selectedRoot,"Game","resources"),Path.Combine(selectedRoot,"Game"),selectedRoot})
                 if(InstallEngine.RequiredAssets.All(p=>File.Exists(Path.Combine(candidate,"assets",p))))return Path.GetFullPath(candidate);
@@ -410,7 +462,7 @@ namespace Bbr.Setup {
                 if(!File.Exists(runtime))throw new IOException("Runtime is missing. Extract the complete download, including resources.");
                 if(!UserDataAvailable())throw new IOException(MissingUserDataMessage(CustomUserData()));
                 if(!CpuSupported())throw new IOException(UnsupportedCpuMessage);
-                using(var process=Process.Start(new ProcessStartInfo(runtime){WorkingDirectory=Resources,UseShellExecute=false})) {
+                using(var process=Process.Start(new ProcessStartInfo(runtime,RuntimeArguments??""){WorkingDirectory=Resources,UseShellExecute=false})) {
                     // The runtime is built for x86-64-v3 (AVX2/FMA/BMI2). An older CPU
                     // stops it at once with STATUS_ILLEGAL_INSTRUCTION; explain that
                     // instead of the game silently not opening.

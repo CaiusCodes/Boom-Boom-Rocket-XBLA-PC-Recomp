@@ -301,10 +301,26 @@ launches require neither the original container nor repeated extraction.
 Launcher CLI: `"Boom Boom Rocket.exe" --manage` for repair/reselect;
 `--dlc` for optional DLC; `--setup` for the first-launch window on an
 installed game (Settings > Run Setup: re-import, DLC, Extras, then Play); a
-package/folder path is also accepted.
+package/folder path is also accepted, positionally or as `--game <path>` /
+`--game=<path>`. That path may also be an unpacked copy: `default.xex` or the
+folder holding it with the rest of the game files (`PortableGame.UnpackedFolder`
+/ `ImportFolder`, which copy, label-patch and commit like a package import).
+`--fullscreen` / `--windowed` start the game in that mode (forwarded to the
+runtime as `--fullscreen=true/false`; the in-game Display Mode row still wins
+for the rest of the session and saves as usual).
+`--prepare --game <path>` (`setup/launcher/Prepare.cs`) is the headless setup
+used by RecompLauncher's Easy Setup: it imports the base package, an unpacked
+copy, or a folder holding the package (plus any Rock Pack DLC package in it),
+with no window or message box. stdout gets `progress <0.00-1.00> <text>` lines
+from `progress 0.00 Starting` to `progress 1.00 Game files ready`; exit 0 when
+the game is ready, otherwise exit 1 with one line on stderr. It never starts
+the game. `recomplauncher.json` (repo root, copied to the top of the release by
+`Build-Launcher.ps1`) points RecompLauncher at `--prepare`, `Boom Boom Rocket.exe`,
+`resources/userdata` (saves) and `resources/logs`. A custom Save folder is
+outside what it backs up.
 `--wait-pid=<PID>` is an internal handoff which checks that PID belongs to this
-installation's runtime before waiting for exit. Do not pass runtime flags through
-the launcher; it does not forward arbitrary arguments.
+installation's runtime before waiting for exit. Other runtime flags are not
+passed through the launcher; it does not forward arbitrary arguments.
 
 Native gameplay input: WASD/arrows are D-pad directions; Space is right-trigger
 Bonus Run during gameplay and Start in menus; Enter is Start; Escape pauses in

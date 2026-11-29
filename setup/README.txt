@@ -83,6 +83,15 @@ window; click Play to return. Saves and display settings are preserved.
 "Boom Boom Rocket.exe" --manage from a terminal also still works.
 DLC never blocks first launch.
 
+COMMAND LINE / RECOMPLAUNCHER
+-----------------------------
+"Boom Boom Rocket.exe" --game <path> opens setup with that copy. The path can
+be your game package, a folder holding it, or an unpacked copy (default.xex or
+the folder it is in). --fullscreen or --windowed starts the game in that mode.
+"Boom Boom Rocket.exe" --prepare --game <path> checks and imports the game with
+no window (used by RecompLauncher). It prints "progress 0.50 Text" lines and
+exits 0 when the game is ready, or 1 with the reason.
+
 Extract future updates over the same folder: resources/defaults.toml does not
 replace your resources/boom_boom_rocket.toml settings. Native code updates reuse
 imported assets. Asset patch updates are applied only when required.

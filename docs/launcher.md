@@ -54,6 +54,20 @@ launcher with `--manage`. The importer refuses writes while its native runtime i
 multiplayer and save layout are unchanged. The import windows reuse the original
 project-owned neon wordmark, firework and skyline drawing from the old setup.
 
+## Command line and RecompLauncher
+
+`Boom Boom Rocket.exe [--game] <path>` opens setup with that copy, as if it had
+been chosen in the window. The path can be the base package, a folder holding
+it, or an unpacked copy (`default.xex` or its folder). `--fullscreen` and
+`--windowed` start the game in that display mode.
+
+`Boom Boom Rocket.exe --prepare --game <path>` does the same check and import
+with no window and does not start the game. It prints `progress <0.00-1.00>
+<text>` lines, exits 0 when the game files are ready and exits 1 with one line
+on stderr otherwise. A folder holding the base package may also hold the Rock
+Pack DLC package, which is imported after it. RecompLauncher uses this through
+`recomplauncher.json`, which ships at the top of every release.
+
 ## Antivirus review
 
 The earlier unsigned setup embedded a compressed archive containing executable
