@@ -115,8 +115,8 @@ imported patches need upgrading. Existing label IDs must remain stable.
 | `setup/tests/`, `tests/` | Managed importer tests and native regression tests |
 | `setup/README.txt` | Current end-user README copied into portable builds |
 | `tools/` | SDK fetch/build, extraction, regeneration, patching, packaging and tests |
-| `patches/generated.json` | Hash-guarded changes to four of 16 generated files |
-| `patches/sdk.json` | Hash-guarded changes to 28 files of pinned upstream SDK |
+| `patches/generated.json` | Hash-guarded changes to five of 16 generated files |
+| `patches/sdk.json` | Hash-guarded changes to 30 files of pinned upstream SDK |
 | `generated/rexglue.cmake` | Required tracked build glue; despite its header, contains the project's regeneration target |
 | `generated/default/` | Ignored, reproducible translated game source; never commit |
 | `packaging/` | Runtime defaults, licence bundle, dependency-source instructions and prepared release notes |
@@ -384,7 +384,7 @@ Diagnostics:
   Graphics options (Settings rows) are listed in section 7; new installs start at
   `bbr_render_scale = 1` and `anisotropic_override = -1` from `defaults.toml`.
 - Aspect ratio (Graphics page or config, live): `bbr_aspect_ratio` = `16:9`
-  (default) or `4:3`. See "Aspect ratio" in section 7.
+  (default), `4:3`, `21:9` or `32:9`. See "Aspect ratio" in section 7.
 - `boom_boom_rocket_multiplayer_probe` is an EXCLUDE_FROM_ALL diagnostic target
   using `BBR_MULTIPLAYER_TEST` and synthetic second-pad keys IJKL/U/O/N/M/F6.
   Never package it. `BBR_LEGACY_IMPORT` is off in public builds.
@@ -441,20 +441,34 @@ Diagnostics:
 `src/aspect_ratio.h` turns the preference plus the selected resolution height
 into guest video mode, window size and presenter settings at startup
 (`OnPreSetup`); `SetPcResolution` reuses it. The 16:9 default is unchanged.
-The Graphics > Aspect Ratio row offers 16:9 and 4:3, and both switch live:
-the guest video mode stays 16:9 either way.
+The Graphics > Aspect Ratio row offers 16:9, 4:3, 21:9 and 32:9, and all
+switch live: the guest video mode stays 16:9 in every case.
 
 - **4:3**: the game still renders 16:9; the presenter shows the centred 4:3
   part, pillarboxed on a wide monitor. The game's menus sit in a centred
   640x480 area, so menus stay whole; some side scenery is lost. Menu mouse
   mapping and the title label use the visible 4:3 box.
-- **Not offered:** a "native" 4:3 video mode and 21:9/32:9 were tried and
-  removed (2026-11-04). The game has no ultrawide support (it draws a fixed
-  16:9 frame), so wider shapes could only stretch or crop. Real ultrawide
-  would need guest patches to the camera projection and HUD anchoring. The
-  SDK patches that supported them (`present_source_aspect`, exact 4:3 modes
+- **21:9 / 32:9** (`src/widescreen.cpp`, adapted from Boom Boom Rocket
+  Revolution, same XEX): an anamorphic wide view. The game still draws
+  1280x720 (times Render Scale). Every camera aspect float that is exactly
+  16:9 in .data (0x821A0000-0x822EE000, rescanned every 30 frames from the
+  per-frame hook in `frame_step.cpp`, plus the game object camera
+  0x821C1420+0x104B4 and right after `sub_8207ECD8`) is set to the wide
+  aspect; going back to 16:9/4:3 restores them. The presenter shows the frame
+  stretched to that shape (SDK `present_stretch_aspect_x/y`, letterboxed when
+  the window is not that shape). The 2D layer is narrowed back by generated
+  edits in `sub_820A2D10` (vScale.x at 0x820A2DF4, vOffset.x after 0x820A2E44,
+  CPU x scale/offset at 0x820A3054), arrow icons in `sub_8206A600` (9/16 ->
+  1/aspect at 0x8206A844) and point sprites by SDK `point_sprite_scale_x`.
+  After each UI update (`sub_820A1A98`) quads spanning the whole 16:9 screen
+  (dimmers, fades) are widened to the picture edges. Menus and HUD stay
+  centred at 16:9; Revolution's edge-anchored HUD layout is not ported.
+  Mouse mapping is unchanged (the menu keeps its scale from the picture
+  height); the title version label uses the centred 16:9 part.
+- **Not offered:** a "native" 4:3 video mode was tried and removed
+  (2026-11-04). Its SDK patches (`present_source_aspect`, exact 4:3 modes
   reported as non-widescreen) are kept but unused; the app always sets
-  `present_source_aspect = 0`. Old configs with those values fall back to 16:9.
+  `present_source_aspect = 0`. Other old values fall back to 16:9.
 
 **Player Name (Help & Options > Settings, PC row 12, between Music volume
 and Help).** When Help is added, the hook records its y for Player Name and
@@ -507,7 +521,7 @@ without new generated-patch hashes. Every row applies live:
 | Upscaling Bilinear/FSR 1/CAS | `present_effect` | `Presenter::ReloadGuestOutputPaintConfigFromUIThread`, posted to the UI thread |
 | Anti-Aliasing Off/FXAA/FXAA High | `swap_post_effect` | Change callback in `GraphicsSystem` |
 | Texture Filter Default/2x-16x | `anisotropic_override` (-1 game default) | Samplers are chosen per draw |
-| Aspect Ratio 16:9/4:3 | `bbr_aspect_ratio` | Live (presenter crop + window size) |
+| Aspect Ratio 16:9/4:3/21:9/32:9 | `bbr_aspect_ratio` | Live (presenter crop or stretch + window size; wide view hooks) |
 
 `present_dither`, `present_cas_additional_sharpness` and
 `present_fsr_sharpness_reduction` stay config-only; Reset restores them too.

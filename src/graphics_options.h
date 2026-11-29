@@ -63,8 +63,10 @@ inline constexpr uint32_t k16x = 0x17E;
 inline constexpr uint32_t kAspectRatio = 0x17F;
 inline constexpr uint32_t kAspect16x9 = 0x180;
 inline constexpr uint32_t kAspect4x3 = 0x181;
-// 0x182-0x184 (old 4:3 Native, 21:9 and 32:9 labels) are unused but kept in
-// PcStrings.txt so later IDs do not move. 0x185 is IDS_PCGRAPH.
+// 0x182 (old 4:3 Native label) is unused but kept in PcStrings.txt so later
+// IDs do not move. 0x185 is IDS_PCGRAPH.
+inline constexpr uint32_t kAspect21x9 = 0x183;
+inline constexpr uint32_t kAspect32x9 = 0x184;
 inline constexpr uint32_t kRunSetup = 0x186;
 inline constexpr uint32_t kCheckUpdates = 0x187;
 inline constexpr uint32_t kSelectMusic = 0x188;  // Visualiser pause menu.
@@ -98,8 +100,11 @@ inline constexpr std::array<GraphicsRow, 5> kGraphicsRows{{
        {text::k4x, "3"},
        {text::k8x, "4"},
        {text::k16x, "5"}}}},
-    {"bbr_aspect_ratio", text::kAspectRatio, 2,
-     {{{text::kAspect16x9, "16:9"}, {text::kAspect4x3, "4:3"}}}},
+    {"bbr_aspect_ratio", text::kAspectRatio, 4,
+     {{{text::kAspect16x9, "16:9"},
+       {text::kAspect4x3, "4:3"},
+       {text::kAspect21x9, "21:9"},
+       {text::kAspect32x9, "32:9"}}}},
 }};
 
 // Row 4-8 → table entry, or nullptr.

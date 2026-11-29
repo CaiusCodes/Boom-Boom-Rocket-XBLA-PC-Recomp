@@ -14,7 +14,8 @@
 // they last the same at any frame rate (and are unchanged at a steady 60).
 //
 // It also ends the shader cache guard (src/startup_guard.h) once the game has
-// run 300 frames.
+// run 300 frames, and keeps the cameras at the 21:9/32:9 wide view when one is
+// chosen (src/widescreen.cpp).
 
 #include "generated/default/boom_boom_rocket_init.h"
 #include "startup_guard.h"
@@ -27,6 +28,10 @@
 #include <cstdint>
 
 REX_EXTERN(__imp__sub_82077100);
+
+namespace bbr {
+void ApplyWideView(uint8_t* base);
+}
 
 namespace {
 constexpr uint32_t kFadeStepAddr = 0x821D4330;
@@ -48,5 +53,6 @@ REX_HOOK_RAW(sub_82077100) {
   REX_STORE_U32(kFadeStepAddr, std::bit_cast<uint32_t>(float(dt)));
   REX_STORE_U32(kFailStepAddr, std::bit_cast<uint32_t>(kFailStepAt60 * float(dt * 60.0)));
   if (g_frames == kFramesUntilStarted) bbr::CompleteStartupGuard();
+  bbr::ApplyWideView(base);
   __imp__sub_82077100(ctx, base);
 }

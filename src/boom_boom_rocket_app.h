@@ -193,22 +193,27 @@ class BoomBoomRocketApp : public rex::ReXApp {
       changed |= rex::cvar::SetFlagByName("window_height", std::to_string(plan.window_height));
     }
     bbr::visible_aspect.store(plan.visible_aspect, std::memory_order_relaxed);
+    bbr::wide_aspect.store(bbr::WideAspect(plan), std::memory_order_relaxed);
     if (plan_out) *plan_out = plan;
     return changed;
   }
 
-  // The presenter reads these integer settings every frame, so a 16:9 / 4:3
-  // change from the Graphics page takes effect immediately. The source aspect
-  // is always the display's (0); it also clears a value saved by older builds.
+  // The presenter reads these integer settings every frame, so an Aspect
+  // Ratio change from the Graphics page takes effect immediately. The source
+  // aspect is always the display's (0); it also clears a value saved by older
+  // builds. 21:9/32:9 stretch the 16:9 frame to the wide shape (the cameras
+  // are widened to match in src/widescreen.cpp) and letterbox it as needed.
   static void ApplyAspectPresenter(const bbr::AspectPlan& plan) {
     rex::cvar::SetFlagByName("present_source_aspect", "0");
     rex::cvar::SetFlagByName("present_crop_aspect_x", std::to_string(plan.crop_x));
     rex::cvar::SetFlagByName("present_crop_aspect_y", std::to_string(plan.crop_y));
+    rex::cvar::SetFlagByName("present_stretch_aspect_x", std::to_string(plan.stretch_x));
+    rex::cvar::SetFlagByName("present_stretch_aspect_y", std::to_string(plan.stretch_y));
     REXLOG_CAT_INFO(rex::log::core(),
-                    "BBR: aspect {}, guest video mode {}x{}, window {}x{}, crop {}:{}",
+                    "BBR: aspect {}, guest video mode {}x{}, window {}x{}, crop {}:{}, stretch {}:{}",
                     rex::cvar::GetFlagByName("bbr_aspect_ratio"), plan.guest_width,
                     plan.guest_height, plan.window_width, plan.window_height, plan.crop_x,
-                    plan.crop_y);
+                    plan.crop_y, plan.stretch_x, plan.stretch_y);
   }
 
   // Resizes the window on the UI thread.
@@ -223,7 +228,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
     });
   }
 
-  // Aspect Ratio row: 16:9 and 4:3 both apply at once.
+  // Aspect Ratio row: every choice applies at once.
   static void ApplyAspectChoiceLive() {
     bbr::AspectPlan plan;
     ApplyAspectPlan(uint32_t(CurrentOutputHeight()), &plan);
@@ -1332,8 +1337,8 @@ class BoomBoomRocketApp : public rex::ReXApp {
         L"IDS_PC_ASPECT_16X9 = 16:9\r\n"
         L"IDS_PC_ASPECT_4X3 = 4:3\r\n"
         L"IDS_PC_ASPECT_4X3_NATIVE = 4:3 Native (Restart)\r\n"
-        L"IDS_PC_ASPECT_21X9 = 21:9 (Restart)\r\n"
-        L"IDS_PC_ASPECT_32X9 = 32:9 (Restart)\r\n"
+        L"IDS_PC_ASPECT_21X9 = 21:9\r\n"
+        L"IDS_PC_ASPECT_32X9 = 32:9\r\n"
         L"IDS_PCGRAPH = Graphics\r\n"
         L"IDS_PC_RUN_SETUP = Run Setup\r\n"
         L"IDS_PC_CHECK_UPDATES = Check for Updates\r\n"

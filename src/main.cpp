@@ -57,8 +57,9 @@ void BBR_ResetDisplaySettings() {
 }
 
 REXCVAR_DEFINE_STRING(bbr_aspect_ratio, "16:9", "BBR/Display",
-                      "Picture shape: 16:9, or 4:3 (the centre of the 16:9 picture)")
-    .allowed({"16:9", "4:3"})
+                      "Picture shape: 16:9, 4:3 (the centre of the 16:9 picture), or the "
+                      "ultrawide 21:9 / 32:9 wide view")
+    .allowed({"16:9", "4:3", "21:9", "32:9"})
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
 REXCVAR_DEFINE_STRING(bbr_gpu_backend, "auto", "BBR/Display",

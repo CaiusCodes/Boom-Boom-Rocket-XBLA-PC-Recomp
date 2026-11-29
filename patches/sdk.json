@@ -239,8 +239,18 @@
     {
       "file": "src/graphics/command_processor.cpp",
       "rawSha256": "08EB7127374D639D05476E9CDA9751D70E93C295BE9F2169EEE53A56B00D1B55",
-      "patchedSha256": "A00E1786ABFC3610CBA20956F326D12752E8DE0529080FD79BA0BCDEFA3B7D86",
+      "patchedSha256": "F480286C52D47536A65F9B9C26000F94DDF060431A4A4CC1CD254675E6DBA74C",
       "edits": [
+        {
+          "index": 37,
+          "remove": 0,
+          "insert": [
+            "REXCVAR_DEFINE_DOUBLE(point_sprite_scale_x, 1.0, \"GPU\",",
+            "                      \"Horizontal scale applied to point sprite sizes (for hosts that present the \"",
+            "                      \"guest image with non-square pixels, such as a stretched wide view)\");",
+            ""
+          ]
+        },
         {
           "index": 239,
           "remove": 0,
@@ -983,7 +993,7 @@
     {
       "file": "src/ui/presenter.cpp",
       "rawSha256": "59FBDFBBE8EEA7D589976BF1FD019D786CC7F1BBED154C6A6A16E18ADBDAD8D4",
-      "patchedSha256": "D5DEB125894B7EEA103EFE3DD538C4E3A414031FD83B4AE89864D1F8833D4DC7",
+      "patchedSha256": "2C7805BC2B0335BE821F3B2A7A92BB5E400060BFA3288575F7C18A19E3881B56",
       "edits": [
         {
           "index": 45,
@@ -1032,6 +1042,16 @@
             "",
             "REXCVAR_DEFINE_INT32(present_crop_aspect_y, 0, \"UI/Presenter\",",
             "                     \"Height part of present_crop_aspect_x; 0 disables cropping\")",
+            "    .range(0, 100000);",
+            "",
+            "REXCVAR_DEFINE_INT32(present_stretch_aspect_x, 0, \"UI/Presenter\",",
+            "                     \"Show the guest image as present_stretch_aspect_x:present_stretch_aspect_y \"",
+            "                     \"(for example 21:9, for a title whose cameras were widened to that shape) \"",
+            "                     \"and letterbox/pillarbox the result; 0 keeps the source aspect ratio\")",
+            "    .range(0, 100000);",
+            "",
+            "REXCVAR_DEFINE_INT32(present_stretch_aspect_y, 0, \"UI/Presenter\",",
+            "                     \"Height part of present_stretch_aspect_x; 0 keeps the source aspect ratio\")",
             "    .range(0, 100000);"
           ]
         },
@@ -1068,6 +1088,14 @@
             "    if (use_frontbuffer) {",
             "      source_aspect_x = properties.frontbuffer_width;",
             "      source_aspect_y = properties.frontbuffer_height;",
+            "    }",
+            "    // An anamorphic wide view: the title still draws its usual frontbuffer, but",
+            "    // with its cameras given a wider shape, so it is shown stretched to that shape.",
+            "    const int32_t stretch_x = REXCVAR_GET(present_stretch_aspect_x);",
+            "    const int32_t stretch_y = REXCVAR_GET(present_stretch_aspect_y);",
+            "    if (stretch_x > 0 && stretch_y > 0) {",
+            "      source_aspect_x = uint32_t(stretch_x);",
+            "      source_aspect_y = uint32_t(stretch_y);",
             "    }",
             "    static std::atomic<uint64_t> logged_aspect_key{0};",
             "    const uint64_t aspect_key = (uint64_t(properties.frontbuffer_width) << 48) ^",
@@ -1499,6 +1527,52 @@
             "    controller.held_presses |= xbutton;",
             "    controller.press_time_ns[std::countr_zero(static_cast<uint16_t>(xbutton))] =",
             "        event.gbutton.timestamp;"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/graphics/d3d12/command_processor.cpp",
+      "rawSha256": "BFA89BAEB3A7B996CF4FD75F432239E9A5EA886535E7868E000C926829566863",
+      "patchedSha256": "91104EBCA6DA9FAB6BB90DF148BE96127ED878B5C53BE062D70F9AA836378D57",
+      "edits": [
+        {
+          "index": 34,
+          "remove": 0,
+          "insert": [
+            "// Defined in src/graphics/command_processor.cpp.",
+            "REXCVAR_DECLARE(double, point_sprite_scale_x);",
+            ""
+          ]
+        },
+        {
+          "index": 3865,
+          "remove": 1,
+          "insert": [
+            "        std::max(viewport_info.xy_extent[0], uint32_t(1)) * float(REXCVAR_GET(point_sprite_scale_x));"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/graphics/vulkan/command_processor.cpp",
+      "rawSha256": "406CD818E6913C67932B3AD822B131BC56C91CF1C58F1C66931E9A3DBE8BA474",
+      "patchedSha256": "D4FD2BF6CEF22389A2C6962366B0383086B1A2EE50B2A057D44885499728BF87",
+      "edits": [
+        {
+          "index": 49,
+          "remove": 0,
+          "insert": [
+            "// Defined in src/graphics/command_processor.cpp.",
+            "REXCVAR_DECLARE(double, point_sprite_scale_x);",
+            ""
+          ]
+        },
+        {
+          "index": 6186,
+          "remove": 1,
+          "insert": [
+            "        std::max(viewport_info.xy_extent[0], uint32_t(1)) * float(REXCVAR_GET(point_sprite_scale_x));"
           ]
         }
       ]

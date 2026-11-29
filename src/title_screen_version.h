@@ -42,8 +42,15 @@ class BbrTitleVersion final : public rex::ui::ImGuiDialog {
     bbr::overlay_captures_input.store(capture, std::memory_order_relaxed);
     if (!bbr::title_screen_active.load(std::memory_order_relaxed)) return;
     if (io.DisplaySize.x <= 0 || io.DisplaySize.y <= 0) return;
-    const bbr::ContentBox box = bbr::FitContent(
-        io.DisplaySize.x, io.DisplaySize.y, bbr::visible_aspect.load(std::memory_order_relaxed));
+    // The label sits at the bottom left of the game's menu area: the whole
+    // picture at 16:9 and 4:3, the centred 16:9 part of a 21:9/32:9 picture.
+    const float picture_aspect = bbr::visible_aspect.load(std::memory_order_relaxed);
+    const bbr::ContentBox picture =
+        bbr::FitContent(io.DisplaySize.x, io.DisplaySize.y, picture_aspect);
+    bbr::ContentBox box =
+        bbr::FitContent(picture.width, picture.height, bbr::MenuAspect(picture_aspect));
+    box.left += picture.left;
+    box.top += picture.top;
     const float scale = box.height / 720.f;
     const float left = box.left;
     const float bottom = box.top + box.height;

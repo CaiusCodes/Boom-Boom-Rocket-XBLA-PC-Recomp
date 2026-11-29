@@ -36,18 +36,21 @@ also has Display Mode, Resolution, VSync and Show FPS:
                   sharpen).
   Anti-Aliasing   Off, FXAA or FXAA High.
   Texture Filter  Default (the game's own) or anisotropic 2x to 16x.
-  Aspect Ratio    16:9 or 4:3 (see below).
+  Aspect Ratio    16:9, 4:3, 21:9 or 32:9 (see below).
 Every change applies immediately. Reset Display Settings restores all of
 these defaults. No keyboard shortcut opens a menu.
 
 ASPECT RATIO
 ------------
-Choose it in Help & Options > Graphics; 16:9 and 4:3 switch at once. 4:3
-shows the centre of the 16:9 picture, which keeps all menus. It is stored in
+Choose it in Help & Options > Graphics; every choice switches at once. 4:3
+shows the centre of the 16:9 picture, which keeps all menus. 21:9 and 32:9
+widen the view of the city for ultrawide screens; menus and the HUD stay in
+the middle at their usual 16:9 shape. On a 16:9 screen they show as a wide
+band with bars above and below. The wide view is drawn from the game's own
+picture, so Render Scale 2x or 3x keeps it sharp. It is stored in
 resources/boom_boom_rocket.toml as:
-  bbr_aspect_ratio = "4:3"      (16:9 default)
+  bbr_aspect_ratio = "21:9"     (16:9 default; also "4:3", "32:9")
 The width follows the chosen shape at the resolution picked in Graphics.
-The game has no ultrawide support, so wider shapes are not offered.
 
 EVERY SUBSEQUENT LAUNCH
 ----------------------

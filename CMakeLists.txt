@@ -62,6 +62,7 @@ set(BOOMBOOMROCKET_SOURCES
     src/song_clock.cpp
     src/frame_step.cpp
     src/intro_skip.cpp
+    src/widescreen.cpp
     src/crash_report.cpp
 )
 

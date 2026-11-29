@@ -49,7 +49,7 @@ The installation is portable, with game files, saves and settings stored in `res
 
 - **Up to 4K resolution** with fullscreen and windowed modes
 - **V-Sync** and optional FPS counter
-- **Aspect Ratio:** 16:9 (default) or 4:3, switching live
+- **Aspect Ratio:** 16:9 (default), 4:3, or ultrawide 21:9 and 32:9, switching live
 - **Render Scale:** 1x, 2x or 3x
 - **FSR 1 and CAS** upscaling, **FXAA** anti-aliasing and anisotropic texture filtering
 

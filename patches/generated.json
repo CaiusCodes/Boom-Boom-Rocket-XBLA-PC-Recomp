@@ -28,7 +28,7 @@
     {
       "file": "boom_boom_rocket_recomp.0.cpp",
       "rawSha256": "9E743ECF4EA0D4AF17CA36BC95A982F73E7BEDD3A47363F244849A3735194B7F",
-      "patchedSha256": "CF460D8CD0A9E01EE7E6A4104E35C9A977539D29333A2F87C59D84D9E41A3680",
+      "patchedSha256": "509101E43EDCC236DE6EBCF21733FB3106B10932D7EA8935FDD9C6733A41314B",
       "edits": [
         {
           "index": 1,
@@ -36,6 +36,13 @@
           "insert": [
             "double BBR_AdjustJudgementTime(double seconds);",
             "void BBR_BeginJudgementSession();"
+          ]
+        },
+        {
+          "index": 2,
+          "remove": 0,
+          "insert": [
+            "#include \"../../src/widescreen_hooks.h\""
           ]
         },
         {
@@ -82,6 +89,13 @@
           "remove": 0,
           "insert": [
             "    BBR_BeginJudgementSession();"
+          ]
+        },
+        {
+          "index": 25266,
+          "remove": 0,
+          "insert": [
+            "\tBbrArrowAspectHook(ctx.f0);"
           ]
         }
       ]
@@ -284,7 +298,7 @@
     {
       "file": "boom_boom_rocket_recomp.2.cpp",
       "rawSha256": "11A1D46ADBBA54388F2CC0268EDEBB40FAD09A8C495ADAE7A0F200F9821AEFF7",
-      "patchedSha256": "DFFED5B15E5FDBCC8A2487DE541F7E0A2C7B33902FA7C6AC05555350B178E8FD",
+      "patchedSha256": "4A9F429DE94FBFD829BDE6B43EC6AD41BB7E64E579898B2DF5ABC80D925AFE84",
       "edits": [
         {
           "index": 1,
@@ -547,6 +561,13 @@
             "        }",
             "    }",
             "}"
+          ]
+        },
+        {
+          "index": 2,
+          "remove": 0,
+          "insert": [
+            "#include \"../../src/widescreen_hooks.h\""
           ]
         },
         {
@@ -1072,6 +1093,27 @@
           "insert": [
             "",
             ""
+          ]
+        },
+        {
+          "index": 23348,
+          "remove": 0,
+          "insert": [
+            "\tBbrUiScaleXHook(ctx.f0);"
+          ]
+        },
+        {
+          "index": 23399,
+          "remove": 0,
+          "insert": [
+            "\tBbrUiOffsetXHook(ctx.f0);"
+          ]
+        },
+        {
+          "index": 23706,
+          "remove": 0,
+          "insert": [
+            "\tBbrUiTransformHook(ctx.f31, ctx.f30, ctx.r9);"
           ]
         },
         {

@@ -1,3 +1,4 @@
+#include <cmath>
 #include "src/keyboard_driver.h"
 #include "src/runtime_shortcuts.h"
 #include "src/rocket_labels.h"
@@ -148,6 +149,14 @@ int main() {
   Check(!bbr::ToMenuPoint(200,540,1920,1080,4.f/3.f).valid,"4:3 pillarbox bars reject mouse hits");
   auto cropped_corner=bbr::ToMenuPoint(240,0,1920,1080,4.f/3.f);
   Check(cropped_corner.valid && cropped_corner.x==0 && cropped_corner.y==0,"4:3 crop left edge is UI x=0");
+  auto wide=bbr::ToMenuPoint(1260,540,2520,1080,21.f/9.f);
+  Check(wide.valid && wide.x==320 && wide.y==240,"21:9 wide view maps UI centre");
+  auto wide_band=bbr::ToMenuPoint(960,540,1920,1080,21.f/9.f);
+  Check(wide_band.valid && wide_band.x==320 && std::fabs(wide_band.y-240.f)<0.01f,"21:9 band on a 16:9 screen maps UI centre");
+  Check(!bbr::ToMenuPoint(960,50,1920,1080,21.f/9.f).valid,"21:9 letterbox bars reject mouse hits");
+  auto wide_left=bbr::ToMenuPoint(300,0,2520,1080,21.f/9.f);
+  Check(wide_left.valid && std::fabs(wide_left.x-(-106.6667f))<0.01f && wide_left.y==0,
+        "21:9 keeps the UI at its own shape (16:9 edge at x=-106.67)");
   auto window43=bbr::ToMenuPoint(720,540,1440,1080,4.f/3.f);
   Check(window43.valid && window43.x==320 && window43.y==240,"4:3 window maps UI centre");
   {
@@ -160,8 +169,21 @@ int main() {
           plan.crop_x==4 && plan.crop_y==3,"4:3 keeps the 16:9 guest and crops on present");
     plan=bbr::PlanAspect(bbr::AspectRatio::k16x9,4000);
     Check(plan.guest_width<=4094 && plan.guest_height<=4094,"16:9 guest mode stays inside the 4095 limit");
+    plan=bbr::PlanAspect(bbr::AspectRatio::k21x9,1080);
+    Check(plan.guest_width==1920 && plan.guest_height==1080 && plan.window_width==2520 &&
+          !plan.crop_x && plan.stretch_x==21 && plan.stretch_y==9 &&
+          std::fabs(bbr::WideAspect(plan)-21.f/9.f)<1e-6f,"21:9 keeps the 16:9 guest and stretches on present");
+    plan=bbr::PlanAspect(bbr::AspectRatio::k32x9,1440);
+    Check(plan.guest_width==2560 && plan.window_width==5120 && plan.stretch_x==32 && plan.stretch_y==9,
+          "32:9 keeps the 16:9 guest and stretches on present");
+    Check(bbr::WideAspect(bbr::PlanAspect(bbr::AspectRatio::k16x9,720))==0.f &&
+          bbr::WideAspect(bbr::PlanAspect(bbr::AspectRatio::k4x3,720))==0.f,"16:9 and 4:3 are not widened");
+    Check(bbr::MenuAspect(21.f/9.f)==16.f/9.f && bbr::MenuAspect(4.f/3.f)==4.f/3.f,
+          "menus keep 16:9 in a wide picture and the 4:3 crop");
     Check(bbr::ParseAspectRatio("bogus")==bbr::AspectRatio::k16x9 &&
-          bbr::ParseAspectRatio("21:9")==bbr::AspectRatio::k16x9 &&
+          bbr::ParseAspectRatio("16:10")==bbr::AspectRatio::k16x9 &&
+          bbr::ParseAspectRatio("21:9")==bbr::AspectRatio::k21x9 &&
+          bbr::ParseAspectRatio("32:9")==bbr::AspectRatio::k32x9 &&
           bbr::ParseAspectRatio("4:3")==bbr::AspectRatio::k4x3,"aspect setting parses with a 16:9 fallback");
     Check(bbr::ChooseGpuBackend("auto",true)=="d3d12" && bbr::ChooseGpuBackend("auto",false)=="vulkan" &&
           bbr::ChooseGpuBackend("bogus",false)=="vulkan" && bbr::ChooseGpuBackend("d3d12",false)=="d3d12" &&
@@ -183,10 +205,11 @@ int main() {
     Check(bbr::RunSetupRowY(206.f)==236.f && bbr::RunSetupRowY(0.f)==bbr::kRunSetupFallbackY &&
           bbr::RunSetupRowY(-1000.f)==bbr::kRunSetupFallbackY,"Run Setup sits one row below Help");
     Check(bbr::CheckUpdatesRowY(206.f)==266.f,"Check for Updates sits one row below Run Setup");
-    Check(std::string(aspect_row->setting)=="bbr_aspect_ratio" && aspect_row->count==2,
-          "the Aspect Ratio row offers 16:9 and 4:3 only");
+    Check(std::string(aspect_row->setting)=="bbr_aspect_ratio" && aspect_row->count==4,
+          "the Aspect Ratio row offers 16:9, 4:3, 21:9 and 32:9");
     Check(bbr::ChoiceIndex(*aspect_row,"16:9")==0 && bbr::ChoiceIndex(*aspect_row,"4:3")==1 &&
-          bbr::ChoiceIndex(*aspect_row,"21:9")==0,"aspect choices fall back to 16:9");
+          bbr::ChoiceIndex(*aspect_row,"21:9")==2 && bbr::ChoiceIndex(*aspect_row,"32:9")==3 &&
+          bbr::ChoiceIndex(*aspect_row,"16:10")==0,"aspect choices fall back to 16:9");
     Check(std::string(scale_row->setting)=="bbr_render_scale" &&
           std::string(upscale_row->setting)=="present_effect" &&
           std::string(aa_row->setting)=="swap_post_effect" &&
