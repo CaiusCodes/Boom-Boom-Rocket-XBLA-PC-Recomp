@@ -1399,9 +1399,12 @@ class BoomBoomRocketApp : public rex::ReXApp {
           text += line+L"\r\n";
           changed = true;
         } else if (line.starts_with(L"IDS_PC_KEYS_MOVE =") ||
-                   line.starts_with(L"IDS_PC_KEYS_START =")) {
-          // Existing installations need revised keyboard help too. Replace
-          // only the value in place, preserving every numeric string-table ID.
+                   line.starts_with(L"IDS_PC_KEYS_START =") ||
+                   line.starts_with(L"IDS_PC_ASPECT_21X9 =") ||
+                   line.starts_with(L"IDS_PC_ASPECT_32X9 =")) {
+          // Existing installations need revised keyboard help and the live
+          // 21:9/32:9 labels (once "(Restart)") too. Replace only the value in
+          // place, preserving every numeric string-table ID.
           const auto label_start = text.find(line.substr(0,separator)+L" =");
           const auto label_end = text.find_first_of(L"\r\n",label_start);
           const auto length = (label_end == std::wstring::npos ? text.size() : label_end)-label_start;
