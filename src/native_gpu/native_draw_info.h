@@ -31,6 +31,9 @@ struct PushConstants {
 };
 constexpr uint32_t kPushConstantWords = 4;
 
+// Texture slots: pixel shader bindings use 0-15, vertex shader bindings 16-31.
+constexpr uint32_t kTextureSlotsPerStage = 16;
+
 // DrawInfo word indices.
 namespace draw_word {
 constexpr uint32_t kFlags = 0;
@@ -54,7 +57,7 @@ constexpr uint32_t kResolutionScale = 25;  // float: host pixels per guest pixel
 constexpr uint32_t kBoolConstants = 32;    // 8 words
 constexpr uint32_t kLoopConstants = 40;    // 32 words
 constexpr uint32_t kVertexFetch = 72;      // 96 constants x 2 words
-constexpr uint32_t kTextures = 264;        // 32 bindings x 4 words
+constexpr uint32_t kTextures = 264;        // 32 slots x 4 words (see kTextureSlotsPerStage)
 constexpr uint32_t kCount = 392;
 }  // namespace draw_word
 

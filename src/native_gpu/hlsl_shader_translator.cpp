@@ -167,6 +167,15 @@ float4 TextureSwizzle(float4 v, uint s) {
                 SwizzleComponent(v, (s >> 6) & 7u), SwizzleComponent(v, (s >> 9) & 7u));
 }
 
+float XenosGammaToLinear(float v) {
+  // Inverse of the piecewise-linear Xenos gamma curve.
+  v = saturate(v);
+  if (v < 0.25) return v * 0.25;
+  if (v < 0.375) return 0.0625 + (v - 0.25) * 0.5;
+  if (v < 0.75) return 0.125 + (v - 0.375);
+  return 0.5 + (v - 0.75) * 2.0;
+}
+
 float4 FinishTexture(float4 v, uint binding) {
   uint base = DW_TEXTURES + binding * 4u;
   uint flags = DrawWord(base + 3u);
@@ -177,6 +186,9 @@ float4 FinishTexture(float4 v, uint binding) {
     v = v * 2.0 - 1.0;
   }
   v = TextureSwizzle(v, DrawWord(base + 1u));
+  if ((flags & 2u) != 0u) {
+    v.rgb = float3(XenosGammaToLinear(v.r), XenosGammaToLinear(v.g), XenosGammaToLinear(v.b));
+  }
   return v * asfloat(DrawWord(base + 2u));
 }
 uint TextureIndex(uint binding) { return DrawWord(DW_TEXTURES + binding * 4u) & 0xFFFFu; }
@@ -712,10 +724,15 @@ void HlslShaderTranslator::ProcessTextureFetchInstruction(
       if (!instr.has_result()) {
         break;
       }
+      // Pixel shader bindings use slots 0-15, vertex shader bindings 16-31
+      // (kTextureSlotsPerStage in native_draw_info.h).
       uint32_t binding = TextureBindingIndex(instr);
-      if (binding >= 32) {
+      if (binding >= kTextureSlotsPerStage) {
         StoreResult(instr.result, "float4(0.0, 0.0, 0.0, 0.0)", false);
         break;
+      }
+      if (!is_pixel_shader()) {
+        binding += kTextureSlotsPerStage;
       }
       std::string coords = Operand(instr.operands[0]);
       Line("{");
