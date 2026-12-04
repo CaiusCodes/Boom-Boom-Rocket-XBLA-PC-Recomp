@@ -789,6 +789,22 @@ class BoomBoomRocketApp : public rex::ReXApp {
       const std::string preference = rex::cvar::GetFlagByName("bbr_gpu_backend");
       gpu_backend_ = std::string(bbr::ChooseGpuBackend(preference, bbr::D3D12Usable()));
       REXLOG_CAT_INFO(rex::log::core(), "BBR: graphics API {}", gpu_backend_);
+      // Experimental native renderer (bbr_renderer = native). A start that did
+      // not finish goes back to classic and saves that choice.
+      const std::string renderer = rex::cvar::GetFlagByName("bbr_renderer");
+      const bbr::RendererChoice choice =
+          bbr::ChooseRenderer(renderer, gpu_backend_,
+                              renderer == "native" && bbr::NativeRendererAvailable(),
+                              shader_cache_cleared_ >= 0);
+      config.gpu_plugin = std::string(choice.plugin);
+      if (!choice.reason.empty()) {
+        REXLOG_CAT_WARN(rex::log::core(), "BBR: classic renderer used: {}", choice.reason);
+        if (shader_cache_cleared_ >= 0 && rex::cvar::SetFlagByName("bbr_renderer", "classic") &&
+            !config_path().empty()) {
+          rex::cvar::SaveConfig(config_path());
+        }
+      }
+      REXLOG_CAT_INFO(rex::log::core(), "BBR: renderer {}", config.gpu_plugin);
       config.graphics = rex::system::LoadGpuPlugin(config.gpu_plugin, gpu_backend_);
       ApplyVulkanVSync(GetPcVSync());  // The plugin registers the Vulkan settings.
     }

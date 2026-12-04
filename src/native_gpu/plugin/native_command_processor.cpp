@@ -1,0 +1,208 @@
+#include "native_command_processor.h"
+
+#include <algorithm>
+
+#include <xxhash.h>
+
+#include <rex/cvar.h>
+#include <rex/graphics/graphics_system.h>
+#include <rex/graphics/pipeline/shader/shader.h>
+#include <rex/kernel/xboxkrnl/video.h>
+#include <rex/logging.h>
+#include <rex/ui/d3d12/d3d12_presenter.h>
+#include <rex/ui/d3d12/d3d12_provider.h>
+
+#include "plume_d3d12.h"
+
+REXCVAR_DECLARE(int32_t, resolution_scale);
+
+namespace bbr::native_gpu {
+
+using namespace rex::graphics;
+
+NativeCommandProcessor::NativeCommandProcessor(GraphicsSystem* graphics_system,
+                                               rex::system::KernelState* kernel_state)
+    : CommandProcessor(graphics_system, kernel_state) {}
+
+NativeCommandProcessor::~NativeCommandProcessor() = default;
+
+bool NativeCommandProcessor::SetupContext() {
+  if (!CommandProcessor::SetupContext()) {
+    return false;
+  }
+  auto* provider = static_cast<rex::ui::d3d12::D3D12Provider*>(graphics_system_->provider());
+  if (!provider) {
+    REXLOG_ERROR("Native renderer: no D3D12 provider");
+    return false;
+  }
+  // Plume shares the SDK's device and direct queue, so the presenter and the
+  // renderer see each other's work in queue order.
+  plume_interface_ = plume::CreateD3D12InterfaceForDevice(provider->GetDevice());
+  if (!plume_interface_) {
+    REXLOG_ERROR("Native renderer: Plume could not use the D3D12 device");
+    return false;
+  }
+  plume_device_ = plume_interface_->createDevice();
+  if (!plume_device_) {
+    REXLOG_ERROR("Native renderer: Plume device creation failed");
+    return false;
+  }
+  plume_queue_ = plume::WrapD3D12CommandQueue(plume_device_.get(), provider->GetDirectQueue());
+  compiler_ = CreateShaderCompiler();
+  if (!compiler_) {
+    REXLOG_ERROR("Native renderer: d3dcompiler_47.dll could not be loaded");
+    return false;
+  }
+  shared_memory_ = std::make_unique<NativeSharedMemory>(*memory_);
+  if (!shared_memory_->Initialize()) {
+    return false;
+  }
+  uint32_t scale = uint32_t(std::clamp(REXCVAR_GET(resolution_scale), 1, 3));
+  renderer_ = std::make_unique<NativeRenderer>(plume_device_.get(), plume_queue_.get(),
+                                               compiler_.get(), shared_memory_.get(), scale);
+  shared_memory_->SetRenderer(renderer_.get());
+  if (!renderer_->Initialize()) {
+    REXLOG_ERROR("Native renderer: initialization failed");
+    return false;
+  }
+  present_ = std::make_unique<NativePresentD3D12>();
+  if (!present_->Initialize(provider->GetDevice(), provider->GetDirectQueue())) {
+    REXLOG_ERROR("Native renderer: output pass initialization failed");
+    return false;
+  }
+  REXLOG_INFO("Native renderer (Plume, Direct3D 12) ready at {}x", scale);
+  return true;
+}
+
+void NativeCommandProcessor::ShutdownContext() {
+  if (renderer_) {
+    renderer_->Submit(true);
+  }
+  present_.reset();
+  if (renderer_) {
+    renderer_->Shutdown();
+  }
+  if (shared_memory_) {
+    shared_memory_->SetRenderer(nullptr);
+  }
+  renderer_.reset();
+  shared_memory_.reset();
+  compiler_.reset();
+  plume_queue_.reset();
+  plume_device_.reset();
+  plume_interface_.reset();
+  // Shader objects hold translations made for the old renderer.
+  shaders_.clear();
+  CommandProcessor::ShutdownContext();
+}
+
+Shader* NativeCommandProcessor::LoadShader(xenos::ShaderType shader_type, uint32_t guest_address,
+                                           const uint32_t* host_address, uint32_t dword_count) {
+  uint64_t hash = XXH3_64bits(host_address, dword_count * sizeof(uint32_t));
+  auto it = shaders_.find(hash);
+  if (it != shaders_.end()) {
+    return it->second.get();
+  }
+  auto shader = std::make_unique<Shader>(shader_type, hash, host_address, dword_count);
+  Shader* result = shader.get();
+  shaders_.emplace(hash, std::move(shader));
+  return result;
+}
+
+bool NativeCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t index_count,
+                                       IndexBufferInfo* index_buffer_info,
+                                       bool major_mode_explicit) {
+  if (!renderer_) {
+    return false;
+  }
+  NativeRenderer::IndexInfo index_info;
+  const NativeRenderer::IndexInfo* index_info_ptr = nullptr;
+  if (index_buffer_info && index_buffer_info->guest_base) {
+    index_info.format = index_buffer_info->format;
+    index_info.endianness = index_buffer_info->endianness;
+    index_info.guest_base = index_buffer_info->guest_base;
+    index_info_ptr = &index_info;
+  }
+  renderer_->Draw(*register_file_, active_vertex_shader(), active_pixel_shader(), prim_type,
+                  index_count, index_info_ptr);
+  // A failed draw is skipped (counted in the stats); the frame goes on.
+  return true;
+}
+
+bool NativeCommandProcessor::IssueCopy() {
+  if (!renderer_) {
+    return false;
+  }
+  renderer_->Resolve(*register_file_);
+  return true;
+}
+
+void NativeCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontbuffer_width,
+                                       uint32_t frontbuffer_height) {
+  if (!renderer_ || !graphics_system_) {
+    return;
+  }
+  rex::ui::Presenter* presenter = graphics_system_->presenter();
+  uint32_t width = 0, height = 0;
+  plume::RenderTexture* frontbuffer =
+      renderer_->GetFrontbuffer(frontbuffer_ptr & 0x1FFFFFFF, &width, &height);
+  if (!presenter || !frontbuffer) {
+    // Not a resolved image (or headless): finish the frame without output.
+    renderer_->Submit(false);
+    ++frames_;
+    return;
+  }
+  // The swap packet's size is in guest pixels; the texture may be larger.
+  uint32_t scale = renderer_->resolution_scale();
+  if (frontbuffer_width) {
+    width = std::min(width, frontbuffer_width * scale);
+  }
+  if (frontbuffer_height) {
+    height = std::min(height, frontbuffer_height * scale);
+  }
+
+  rex::system::X_VIDEO_MODE video_mode;
+  rex::kernel::xboxkrnl::VdQueryVideoMode(&video_mode);
+  uint32_t display_width = std::max(uint32_t(1), uint32_t(video_mode.display_width));
+  uint32_t display_height = std::max(uint32_t(1), uint32_t(video_mode.display_height));
+
+  bool submitted = false;
+  presenter->RefreshGuestOutput(
+      width, height, display_width, display_height,
+      [&](rex::ui::Presenter::GuestOutputRefreshContext& context) -> bool {
+        auto& d3d_context =
+            static_cast<rex::ui::d3d12::D3D12Presenter::D3D12GuestOutputRefreshContext&>(
+                context);
+        context.SetIs8bpc(true);
+        // Renderer commands first, then the output copy, on the same queue.
+        renderer_->Submit(false);
+        submitted = true;
+        auto* source = static_cast<plume::D3D12Texture*>(frontbuffer);
+        return present_->CopyToGuestOutput(source->d3d, source->resourceStates,
+                                           d3d_context.resource_uav_capable(), width, height);
+      });
+  if (!submitted) {
+    renderer_->Submit(false);
+  }
+  ++frames_;
+  if ((frames_ % 600) == 1) {
+    const NativeRendererStats& s = renderer_->stats();
+    REXLOG_INFO(
+        "Native renderer frame {}: draws {} (skipped {}), resolves {}, pipelines {}, shaders {}, "
+        "textures {}",
+        frames_, s.draws, s.draws_skipped, s.resolves, s.pipelines_created, s.shaders_compiled,
+        s.textures_uploaded);
+  }
+}
+
+void NativeCommandProcessor::TracePlaybackWroteMemory(uint32_t base_ptr, uint32_t length) {
+  if (shared_memory_) {
+    shared_memory_->MemoryInvalidationCallback(base_ptr, length, true);
+  }
+}
+
+void NativeCommandProcessor::RestoreEdramSnapshot(const void*) {
+  // No EDRAM in the native renderer; render targets are host textures.
+}
+
+}  // namespace bbr::native_gpu

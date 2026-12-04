@@ -94,7 +94,18 @@ else()
     add_executable(boom_boom_rocket ${BOOMBOOMROCKET_SOURCES})
 endif()
 
-rexglue_setup_target(boom_boom_rocket GPU_PLUGINS xenos)
+# Experimental native renderer plugin (Settings > Graphics > Renderer). Off by
+# default; Classic (xenos) is always built and is the default renderer.
+option(BBR_NATIVE_RENDERER "Build the experimental native (Plume) renderer plugin" OFF)
+set(BBR_GPU_PLUGINS xenos)
+if(BBR_NATIVE_RENDERER)
+    include(cmake/rexgpu_native.cmake)
+    if(TARGET rexgpu-native)
+        list(APPEND BBR_GPU_PLUGINS native)
+    endif()
+endif()
+
+rexglue_setup_target(boom_boom_rocket GPU_PLUGINS ${BBR_GPU_PLUGINS})
 bbr_apply_host_isa(boom_boom_rocket)
 
 # Explicit diagnostic target; never included in a portable payload.

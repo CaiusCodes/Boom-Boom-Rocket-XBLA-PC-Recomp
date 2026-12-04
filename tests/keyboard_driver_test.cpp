@@ -188,6 +188,14 @@ int main() {
     Check(bbr::ChooseGpuBackend("auto",true)=="d3d12" && bbr::ChooseGpuBackend("auto",false)=="vulkan" &&
           bbr::ChooseGpuBackend("bogus",false)=="vulkan" && bbr::ChooseGpuBackend("d3d12",false)=="d3d12" &&
           bbr::ChooseGpuBackend("vulkan",true)=="vulkan","graphics API is D3D12, Vulkan without D3D12, or forced");
+    Check(bbr::ChooseRenderer("classic","d3d12",true,false).plugin=="xenos" &&
+          bbr::ChooseRenderer("bogus","d3d12",true,false).plugin=="xenos" &&
+          bbr::ChooseRenderer("native","d3d12",true,false).plugin=="native" &&
+          bbr::ChooseRenderer("native","vulkan",true,false).plugin=="xenos" &&
+          bbr::ChooseRenderer("native","d3d12",false,false).plugin=="xenos" &&
+          bbr::ChooseRenderer("native","d3d12",true,true).plugin=="xenos" &&
+          bbr::ChooseRenderer("native","d3d12",true,true).reason.size()>0,
+          "native renderer only on D3D12, when shipped, and not after a failed start");
   }
   {
     Check(bbr::NormalizeRenderScale(1)==1 && bbr::NormalizeRenderScale(2)==2 && bbr::NormalizeRenderScale(3)==3,

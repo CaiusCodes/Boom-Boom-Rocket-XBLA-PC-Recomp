@@ -4,6 +4,7 @@
 // hardware D3D12 (feature level 11_0) adapter exists, e.g. older GPUs or
 // drivers without D3D12, and can be forced with bbr_gpu_backend.
 
+#include <string>
 #include <string_view>
 
 #ifdef _WIN32
@@ -20,7 +21,37 @@ inline std::string_view ChooseGpuBackend(std::string_view preference, bool d3d12
   return d3d12_usable ? "d3d12" : "vulkan";
 }
 
+// Renderer choice. "classic" is the Xenos emulation (rexgpu-xenos, the
+// default). "native" is the experimental Plume renderer (rexgpu-native), used
+// only on Direct3D 12, when its plugin was built and shipped, and when the last
+// start finished (a start that crashed falls back to classic).
+struct RendererChoice {
+  std::string_view plugin;  // "xenos" or "native"
+  std::string_view reason;  // why native was not used; empty otherwise
+};
+inline RendererChoice ChooseRenderer(std::string_view preference, std::string_view backend,
+                                     bool native_available, bool last_start_failed) {
+  if (preference != "native") return {"xenos", {}};
+  if (backend != "d3d12") return {"xenos", "the native renderer needs Direct3D 12"};
+  if (!native_available) return {"xenos", "rexgpu-native or d3dcompiler_47.dll is missing"};
+  if (last_start_failed) return {"xenos", "the last start with it did not finish"};
+  return {"native", {}};
+}
+
 #ifdef _WIN32
+// The native renderer plugin beside the game, and the HLSL compiler it uses.
+inline bool NativeRendererAvailable() {
+  wchar_t exe_path[MAX_PATH] = {};
+  GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+  std::wstring plugin(exe_path);
+  plugin = plugin.substr(0, plugin.find_last_of(L"\\/") + 1) + L"rexgpu-native.dll";
+  if (GetFileAttributesW(plugin.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
+  HMODULE compiler = LoadLibraryW(L"d3dcompiler_47.dll");
+  if (!compiler) return false;
+  FreeLibrary(compiler);
+  return true;
+}
+
 // Same test the SDK's D3D12 provider uses to pick an adapter (any hardware
 // adapter that can create a feature level 11_0 device), without creating one.
 // The DLLs are loaded dynamically so a system without D3D12 still starts.

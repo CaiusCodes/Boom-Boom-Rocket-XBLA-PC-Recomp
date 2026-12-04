@@ -68,6 +68,12 @@ REXCVAR_DEFINE_STRING(bbr_gpu_backend, "auto", "BBR/Display",
     .allowed({"auto", "d3d12", "vulkan"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
+REXCVAR_DEFINE_STRING(bbr_renderer, "classic", "BBR/Display",
+                      "Renderer: classic (Xenos emulation, the default) or native "
+                      "(experimental Plume renderer, Direct3D 12 only)")
+    .allowed({"classic", "native"})
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
 REXCVAR_DEFINE_INT32(bbr_render_scale, bbr::kRenderScaleDefault, "BBR/Display",
                      "Render scale: 0 follows the Resolution setting (720p 1x, 1080p/1440p 2x, "
                      "4K 3x); 1, 2 or 3 renders at that multiple of 1280x720")
