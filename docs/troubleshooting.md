@@ -1,0 +1,34 @@
+# Troubleshooting
+
+## Setup won't accept my package
+
+- Select the **base game package**: the extensionless file in `5841086A/000D0000`, not a ZIP, the DLC or a `default.xex` from another game. An unpacked copy also works: choose its `default.xex` or its folder.
+- Only the supported Boom Boom Rocket XBLA build (Title ID `5841086A`) is accepted. Setup checks the game executable's SHA-256:
+
+  `B1BC45589CEC79E375E23FC48C122FA5902A2DFD6E3C9C765064DCD9E1A8709B`
+
+- Extract the release to a folder you can write to. Program Files and other protected folders don't work.
+- On Linux, the file chooser needs kdialog or zenity. Without them, give the package on the command line: `"./Boom Boom Rocket.sh" <package or folder>`. The import also needs Python 3.
+
+## Updating from an older install
+
+Older installs used a separate setup executable and a `Game` folder. Extract the new release into the same folder and run it: your game files, saves and settings are imported automatically. The old folder is copied, not moved, so it stays as a backup; delete it yourself once you've checked the new copy.
+
+## Graphics
+
+- On Windows the game uses the **Plume** renderer (Direct3D 12). If a start with Plume doesn't finish, the next start uses **Classic** automatically. To always use Classic, set `bbr_renderer = "classic"` in `resources/boom_boom_rocket.toml`.
+- Without a Direct3D 12 GPU, Windows switches to Vulkan by itself. Linux and Proton always use Classic.
+- If the game runs slowly, lower **Render Scale** to 1x or turn off anti-aliasing under **Help & Options → Graphics**.
+- With V-Sync on, a Frame Rate above your display's refresh rate turns V-Sync off so the game can reach it.
+
+## Visualiser music on Linux
+
+Your own music is decoded with ffmpeg, or with GStreamer when ffmpeg is missing. SteamOS has both. Without either, only WAV files play.
+
+## Two-player
+
+Local two-player needs two controllers connected before the game starts. Keyboard and mouse control player 1 only.
+
+## Logs and crash reports
+
+Logs, crash dumps and crash reports are in `resources/logs`. When you [open an issue](https://github.com/CaiusCodes/Boom-Boom-Rocket-XBLA-PC-Recomp/issues), attach the newest log and any crash file, after checking them for personal folder paths. Never attach game files.
