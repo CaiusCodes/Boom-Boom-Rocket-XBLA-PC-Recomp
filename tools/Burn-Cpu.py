@@ -2,9 +2,9 @@
 """Background CPU load for frame rate tests: Burn-Cpu.py PROCESSES SECONDS.
 
 Busy-loops PROCESSES processes at normal priority for SECONDS, like a compile
-or another program keeping every core busy. The audit used 16 (every thread of
-a Ryzen 7 7700X) and 8 (half) while measuring the game (OVERNIGHT-AUDIT-REPORT.md,
-section 6). Every process stops by itself at the deadline.
+or another program keeping every core busy. The audit used one process per
+hardware thread and half that while measuring the game. Every process stops
+by itself at the deadline.
 """
 import multiprocessing as mp
 import sys

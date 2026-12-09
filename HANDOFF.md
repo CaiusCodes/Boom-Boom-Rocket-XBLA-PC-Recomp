@@ -51,7 +51,7 @@ The clean-checkout build/test results are recorded at the end of this document.
 (`Build-Sdk.ps1`, Vulkan submodules fetched by `Get-Sdk.ps1`); fresh
 regeneration verified all 16 hashes (no `PENDING`); `bbr_input_tests` 244/244
 passed; `Make-Release.ps1 -Version 0.9` produced both ZIPs. Launch checks:
-D3D12 auto and forced Vulkan (RTX 4070 Ti) start without errors; Vulkan with
+D3D12 auto and forced Vulkan start without errors; Vulkan with
 VSync on creates a mailbox swap chain. The section 10 clean-checkout record
 below predates 0.9 and was not repeated.
 
@@ -421,7 +421,7 @@ Diagnostics:
   skips normal C++ destruction; do not remove without investigating shutdown.
 - Imports use exclusive locks, same-install staging, durable rename journals,
   rollback and `MoveFileExW` with write-through. `File.Replace` caused trouble
-  in OneDrive testing. Original packages are read-only and are never deleted.
+  in testing in a cloud-synced folder. Original packages are read-only and are never deleted.
 - Migration copies compatible `Game/resources`/early `Game` installs. Source
   folders remain backups; conflicting destinations are rejected. Defaults never
   overwrite an existing config. Preserve these properties in future updates.

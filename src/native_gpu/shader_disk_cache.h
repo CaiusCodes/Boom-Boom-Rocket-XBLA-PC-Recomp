@@ -2,7 +2,7 @@
 //
 // D3DCompile is slow for the translated shaders (10 ms to over 800 ms each),
 // and the renderer compiles each one the first time a draw needs it, on the
-// command processor thread. Measured on a Ryzen 7 7700X: about 3.8 s of
+// command processor thread. Measured on a desktop PC: about 3.8 s of
 // compiling while the game starts (the frozen boot screen) and 50 to 200 ms
 // hitches on the way into a song. A shader compiled once is saved here and
 // loaded on the next start instead.

@@ -71,22 +71,22 @@ int main() {
 
     Check(PlayerNameChoice("Little Boomer") == 1 + *BuiltInPlayerNameIndex("Little Boomer") &&
               PlayerNameChoice("little boomer") == PlayerNameChoice("Little Boomer") &&
-              PlayerNameChoice("Jay") == 0,
+              PlayerNameChoice("Tester") == 0,
           "selected choice follows the saved name");
     Check(PlayerNameChoiceText(0, "", "Custom Name") == text::kTypeName &&
-              PlayerNameChoiceText(0, "Jay", "Jay") == text::kSavedName &&
-              PlayerNameChoiceText(0, "Jay2", "Jay") == text::kCustomName &&
+              PlayerNameChoiceText(0, "Tester", "Tester") == text::kSavedName &&
+              PlayerNameChoiceText(0, "Tester2", "Tester") == text::kCustomName &&
               PlayerNameChoiceText(1, "", "") == text::kFirstBuiltInName &&
               PlayerNameChoiceText(kPlayerNameChoiceCount, "", "") == 1,
           "choice labels");
-    Check(!PlayerNameForChoice(0, "") && PlayerNameForChoice(0, "Jay") == "Jay" &&
-              PlayerNameForChoice(1, "Jay") == std::string(kBuiltInPlayerNames[0]) &&
-              !PlayerNameForChoice(kPlayerNameChoiceCount, "Jay"),
+    Check(!PlayerNameForChoice(0, "") && PlayerNameForChoice(0, "Tester") == "Tester" &&
+              PlayerNameForChoice(1, "Tester") == std::string(kBuiltInPlayerNames[0]) &&
+              !PlayerNameForChoice(kPlayerNameChoiceCount, "Tester"),
           "choices select names; choice 0 restores the typed name");
-    Check(RememberTypedName("Boomer", "Jay") == "Jay" && RememberTypedName("Jay2", "Jay") == "Jay2" &&
+    Check(RememberTypedName("Boomer", "Tester") == "Tester" && RememberTypedName("Tester2", "Tester") == "Tester2" &&
               RememberTypedName("Boomer", "").empty(),
           "a built-in name keeps the typed name for choice 0");
-    Check(SavedNameText("Raver") == "Custom Name" && SavedNameText("Jay") == "Jay",
+    Check(SavedNameText("Raver") == "Custom Name" && SavedNameText("Tester") == "Tester",
           "launch label for the typed name");
     Check(BuiltInNameStringKey(0) == "IDS_PC_NAME_000" && BuiltInNameStringKey(80) == "IDS_PC_NAME_080",
           "string keys");

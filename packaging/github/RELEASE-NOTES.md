@@ -75,7 +75,7 @@ rather than silently overwritten.
   aspect ratio, Graphics page rows, Run Setup row and PC string IDs. Fresh
   regeneration was verified against the recorded patched hashes.
 - Launched locally on Windows 11 with both Direct3D 12 (automatic) and forced
-  Vulkan (RTX 4070 Ti): no errors; Vulkan uses a no-tearing present mode with
+  Vulkan: no errors; Vulkan uses a no-tearing present mode with
   VSync on. The Graphics page, 4:3 and Run Setup were tested in game on D3D12.
 - Vulkan is a fallback for PCs without a Direct3D 12 GPU. It has had less
   in-game testing than Direct3D 12; please report any Vulkan-only problems.

@@ -911,7 +911,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
       // Classic on Direct3D 12 does the game's blending in rasterizer-ordered
       // views (ROV) unless the config picks a path (a plugin setting, so only
       // after the plugin is loaded): the same picture, about 20%
-      // faster at 3x on an RTX 4070 Ti, and on a Steam Deck under Proton about
+      // faster at 3x on a desktop GPU, and on a Steam Deck under Proton about
       // 10% faster with 10% less power at 2x.
       if (config.gpu_plugin == "xenos" && gpu_backend_ == "d3d12" &&
           !rex::cvar::HasNonDefaultValue("render_target_path_d3d12")) {
