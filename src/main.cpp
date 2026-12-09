@@ -25,6 +25,10 @@ void BBR_SaveRocketLabels(uint32_t slot,int32_t value) {
   BoomBoomRocketApp::SavePcSettings();
 }
 
+REXCVAR_DEFINE_STRING(bbr_test_input_file, "", "BBR/Debug",
+                      "Test-only: text file of pad presses and screenshot requests to play back "
+                      "(src/test_input.h; empty = off)");
+
 REXCVAR_DEFINE_INT32(bbr_timing_offset_ms, 0, "BBR/Gameplay",
                     "Hit timing offset in milliseconds; positive accepts later hits");
 REXCVAR_DEFINE_INT32(bbr_audio_sync_offset_reset, 0, "BBR/Gameplay",
@@ -66,6 +70,19 @@ REXCVAR_DEFINE_STRING(bbr_gpu_backend, "auto", "BBR/Display",
                       "Graphics API: auto (D3D12, or Vulkan when no D3D12 GPU is found), d3d12 "
                       "or vulkan")
     .allowed({"auto", "d3d12", "vulkan"})
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
+// Plume is the default where it runs: Windows with Direct3D 12. Elsewhere (the
+// Vulkan API, Proton/Wine, Linux) the game uses classic whatever this says.
+#ifdef _WIN32
+#define BBR_DEFAULT_RENDERER "native"
+#else
+#define BBR_DEFAULT_RENDERER "classic"
+#endif
+REXCVAR_DEFINE_STRING(bbr_renderer, BBR_DEFAULT_RENDERER, "BBR/Display",
+                      "Renderer: native (Plume, Direct3D 12 only; the default on Windows) or "
+                      "classic (Xenos emulation; always used with Vulkan, under Proton and on Linux)")
+    .allowed({"classic", "native"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
 REXCVAR_DEFINE_INT32(bbr_render_scale, bbr::kRenderScaleDefault, "BBR/Display",
@@ -180,11 +197,11 @@ void BBR_SetPcResolution(
       scale);
 }
 
-// PC rows built by the generated hook (recomp.2): 0-9 on the Graphics page
-// (see graphics_options.h for 4-8), 10 (Run Setup), 11 (Check for Updates)
-// and 12 (Player Name, between Music and Help; see player_name_options.h)
-// on the Settings page.
-static constexpr uint32_t kPlayerNameRow = 12;
+// PC rows built by the generated hook (recomp.2): 0-10 on the Graphics page
+// (see graphics_options.h for 4-9; 10 is Reset), 11 (Run Setup), 12 (Check
+// for Updates) and 13 (Player Name, between Music and Help; see
+// player_name_options.h) on the Settings page.
+static constexpr uint32_t kRunSetupRow = 11, kCheckUpdatesRow = 12, kPlayerNameRow = 13;
 float BBR_SettingsRowY(uint32_t row) { return bbr::SettingsRowY(row); }
 float BBR_RunSetupRowY(float help_y) { return bbr::RunSetupRowY(help_y); }
 float BBR_CheckUpdatesRowY(float help_y) { return bbr::CheckUpdatesRowY(help_y); }
@@ -195,8 +212,8 @@ float BBR_PlayerNameRowY(float help_y) {
 }
 bool BBR_EditPlayerName() { return BoomBoomRocketApp::EditPlayerName(); }
 uint32_t BBR_PcRowTitle(uint32_t row) {
-  if (row == 10) return bbr::text::kRunSetup;
-  if (row == 11) return bbr::text::kCheckUpdates;
+  if (row == kRunSetupRow) return bbr::text::kRunSetup;
+  if (row == kCheckUpdatesRow) return bbr::text::kCheckUpdates;
   if (row == kPlayerNameRow) return bbr::text::kPlayerName;
   const auto* graphics = bbr::GraphicsRowFor(row);
   return graphics ? graphics->title_id : 1;  // IDS_NOWT

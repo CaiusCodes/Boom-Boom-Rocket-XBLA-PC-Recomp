@@ -3,18 +3,22 @@
     "format": 1,
     "repo": "CaiusCodes/Boom-Boom-Rocket-XBLA-PC-Recomp",
     "name": "Boom Boom Rocket",
-    "game": {
-        "kind": "iso_or_folder",
-        "label": "Your own Xbox Live Arcade copy of Boom Boom Rocket: the game package, or the unpacked default.xex or its folder"
-    },
+    "inputs": [
+        {
+            "id": "game",
+            "role": "game",
+            "label": "Your own Xbox Live Arcade copy of Boom Boom Rocket: the game package (the file with no file type in 5841086A/000D0000), the folder that holds it, or the folder you unpacked it to",
+            "formats": [{ "type": "file" }, { "type": "folder" }],
+            "check": { "ids": ["5841086A"] }
+        }
+    ],
     "prepare": {
-        "program": ["Boom Boom Rocket.exe"],
-        "args": ["--prepare", "--game", "{game}"],
-        "label": "Checking and installing your game files",
-        "timeout": 1800
+        "program": ["Boom Boom Rocket.exe", "Boom Boom Rocket.sh"],
+        "args": ["--prepare", "--game={input:game}"],
+        "label": "Checking and installing your game files"
     },
     "start": {
-        "program": ["Boom Boom Rocket.exe"]
+        "program": ["Boom Boom Rocket.exe", "Boom Boom Rocket.sh"]
     },
     "saves": ["{install}/resources/userdata"],
     "folders": {

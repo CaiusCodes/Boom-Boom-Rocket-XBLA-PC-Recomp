@@ -60,7 +60,7 @@ namespace Bbr.Setup {
                       "Game contains only play executable, resources and release manifest");
                 string manifestPath=Path.Combine(gameFolder,"release-manifest.json");
                 var manifest=(Dictionary<string,object>)new JavaScriptSerializer().DeserializeObject(File.ReadAllText(manifestPath));
-                Check(Convert.ToInt32(manifest["schemaVersion"])==1 && (string)manifest["version"]=="0.9a" &&
+                Check(Convert.ToInt32(manifest["schemaVersion"])==1 && (string)manifest["version"]=="0.9.2" &&
                       (string)manifest["product"]=="Boom Boom Rocket XBLA Recomp" && (string)manifest["xboxTitleId"]=="5841086A",
                       "Release manifest is valid JSON with the expected release and title identity");
                 Check((string)manifest["entryPoint"]=="Boom Boom Rocket.exe" && (string)manifest["resources"]=="resources" &&

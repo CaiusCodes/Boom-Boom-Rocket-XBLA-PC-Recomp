@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$SetupExe,[string]$ReleaseVersion='0.9a',[string]$ReleaseDirectory)
+param([Parameter(Mandatory)][string]$SetupExe,[string]$ReleaseVersion='0.9.2',[string]$ReleaseDirectory)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 if ($ReleaseVersion -notmatch '^[A-Za-z0-9._-]+$') { throw 'Invalid release version.' }

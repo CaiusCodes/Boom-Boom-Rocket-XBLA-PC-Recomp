@@ -24,6 +24,27 @@
 #pragma comment(lib, "xinput.lib")
 #pragma comment(lib, "comdlg32.lib")
 #pragma comment(lib, "ole32.lib")
+#else
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+
+#include <SDL3/SDL_audio.h>
+#include <SDL3/SDL_dialog.h>
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_init.h>
+#include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_video.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char** environ;
 #endif
 
 #include <rex/logging.h>
@@ -94,17 +115,23 @@ std::vector<std::wstring> ParseMultiSelect(const wchar_t* buffer, size_t length)
   return files;
 }
 
-#if defined(_WIN32)
 namespace {
+
+#if defined(_WIN32)
+using MusicFile = std::wstring;
+#else
+using MusicFile = std::string;
+#endif
 
 std::atomic<uint32_t> g_callback{0};
 std::atomic<bool> g_visualiser{false};  // Hud_Visualiser is the current screen.
 std::atomic<bool> g_session{false};     // Music belongs to a Visualiser visit (incl. its pause menu).
 std::atomic<bool> g_picker_open{false};
+std::atomic<uint16_t> g_pad_buttons{0};  // Pad buttons the game read since the last UI frame.
 
 struct Player {
   std::mutex mutex;
-  std::vector<std::wstring> playlist;
+  std::vector<MusicFile> playlist;
   std::thread thread;
   std::atomic<bool> stop{false};
   std::atomic<bool> running{false};
@@ -125,6 +152,11 @@ void StopPlayer() {
   if (g_player.thread.joinable()) g_player.thread.join();
   g_player.running = false;
 }
+
+}  // namespace
+
+#if defined(_WIN32)
+namespace {
 
 // Decodes and plays the playlist on a loop until stopped.
 void PlayerMain(std::vector<std::wstring> playlist) {
@@ -270,9 +302,278 @@ void PlayerMain(std::vector<std::wstring> playlist) {
   g_player.running = false;
 }
 
+}  // namespace
+
+#else  // Linux
+namespace {
+
+constexpr size_t kBlocks = 6;
+constexpr size_t kBlockFrames = kSampleRate / 10;  // 100 ms each.
+
+// An external decoder process writing 48 kHz stereo float to a pipe.
+class DecoderProcess {
+ public:
+  DecoderProcess() = default;
+  DecoderProcess(const DecoderProcess&) = delete;
+  DecoderProcess& operator=(const DecoderProcess&) = delete;
+  ~DecoderProcess() { Stop(); }
+
+  // False when the program is missing or could not start.
+  bool Start(const std::vector<std::string>& args) {
+    int fds[2];
+    if (pipe2(fds, O_CLOEXEC) != 0) return false;
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_adddup2(&actions, fds[1], STDOUT_FILENO);
+    posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    std::vector<char*> argv;
+    for (const auto& arg : args) argv.push_back(const_cast<char*>(arg.c_str()));
+    argv.push_back(nullptr);
+    const int error = posix_spawnp(&pid_, argv[0], &actions, nullptr, argv.data(), environ);
+    posix_spawn_file_actions_destroy(&actions);
+    close(fds[1]);
+    if (error != 0) {
+      close(fds[0]);
+      pid_ = -1;
+      return false;
+    }
+    fd_ = fds[0];
+    return true;
+  }
+
+  // Bytes read; 0 at the end of the stream; -1 when nothing came within timeout_ms.
+  ssize_t Read(void* out, size_t bytes, int timeout_ms) {
+    if (fd_ < 0) return 0;
+    pollfd ready{fd_, POLLIN, 0};
+    const int polled = poll(&ready, 1, timeout_ms);
+    if (polled == 0 || (polled < 0 && errno == EINTR)) return -1;
+    if (polled < 0) return 0;
+    const ssize_t got = read(fd_, out, bytes);
+    if (got < 0) return (errno == EINTR || errno == EAGAIN) ? -1 : 0;
+    return got;
+  }
+
+  // After the end of the stream: the program's exit status, or -1 when it did
+  // not exit normally (a signal) or was not running.
+  int Finish() {
+    if (fd_ >= 0) {
+      close(fd_);
+      fd_ = -1;
+    }
+    int status = -1;
+    if (pid_ > 0) {
+      int raw = 0;
+      if (waitpid(pid_, &raw, 0) == pid_ && WIFEXITED(raw)) status = WEXITSTATUS(raw);
+      pid_ = -1;
+    }
+    return status;
+  }
+
+  // Closes the pipe and ends the process if it is still decoding ahead.
+  void Stop() {
+    if (fd_ >= 0) {
+      close(fd_);
+      fd_ = -1;
+    }
+    if (pid_ > 0) {
+      if (waitpid(pid_, nullptr, WNOHANG) == 0) {  // Still running.
+        kill(pid_, SIGKILL);
+        waitpid(pid_, nullptr, 0);
+      }
+      pid_ = -1;
+    }
+  }
+
+ private:
+  pid_t pid_ = -1;
+  int fd_ = -1;
+};
+
+// A file:// URI for GStreamer: everything but unreserved characters escaped.
+std::string FileUri(const std::string& path) {
+  static constexpr char kHex[] = "0123456789ABCDEF";
+  std::string uri = "file://";
+  for (const unsigned char c : path) {
+    const bool plain = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '/' ||
+                       c == '-' || c == '_' || c == '.' || c == '~';
+    if (plain) {
+      uri += char(c);
+    } else {
+      uri += '%';
+      uri += kHex[c >> 4];
+      uri += kHex[c & 15];
+    }
+  }
+  return uri;
+}
+
+struct Decoder {
+  const char* name;
+  std::vector<std::string> args;
+};
+
+// ffmpeg first, then GStreamer: both read about any music format and are on
+// SteamOS and most desktop Linux systems. Each writes 48 kHz stereo float.
+std::vector<Decoder> DecodersFor(const std::string& file) {
+  return {
+      {"ffmpeg",
+       {"ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", "file:" + file, "-map", "0:a:0", "-f",
+        "f32le", "-ac", "2", "-ar", "48000", "pipe:1"}},
+      {"GStreamer",
+       {"gst-launch-1.0", "-q", "uridecodebin", "uri=" + FileUri(file), "!", "audioconvert", "!", "audioresample",
+        "!", "audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved", "!", "fdsink", "fd=1"}},
+  };
+}
+
+// Decodes and plays the playlist on a loop until stopped.
+void PlayerMain(std::vector<std::string> playlist) {
+  // The runtime's own audio output has SDL audio running already.
+  const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, int(kSampleRate)};
+  SDL_AudioStream* stream =
+      SDL_WasInit(SDL_INIT_AUDIO) ? SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr)
+                                  : nullptr;
+  if (!stream) {
+    REXLOG_CAT_ERROR(rex::log::core(), "BBR: Visualiser music output could not start: {}", SDL_GetError());
+  } else {
+    std::vector<float> pending;
+    uint64_t voice_base;
+    uint64_t submitted = 0;  // Frames given to the stream.
+    {
+      std::lock_guard<std::mutex> lock(g_player.mutex);
+      g_player.generation_base = g_player.written;
+      g_player.delivered = g_player.played = g_player.written;
+      voice_base = g_player.written;
+    }
+    bool device_paused = true;  // A device stream starts paused.
+    auto pump = [&](bool flush) {
+      // Queue blocks while fewer than kBlocks-1 are waiting.
+      while (!g_player.stop) {
+        // Paused game (pause menu): hold the song where it is.
+        if (g_player.paused != device_paused) {
+          device_paused = g_player.paused;
+          if (device_paused) SDL_PauseAudioStreamDevice(stream); else SDL_ResumeAudioStreamDevice(stream);
+        }
+        if (device_paused) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(20));
+          continue;
+        }
+        const int queued_bytes = SDL_GetAudioStreamQueued(stream);
+        const uint64_t queued =
+            queued_bytes > 0 ? std::min<uint64_t>(uint64_t(queued_bytes) / (2 * sizeof(float)), submitted) : 0;
+        {
+          std::lock_guard<std::mutex> lock(g_player.mutex);
+          g_player.played = voice_base + submitted - queued;
+        }
+        if (pending.size() < kBlockFrames * 2 && !(flush && !pending.empty())) return;
+        if (queued >= (kBlocks - 1) * kBlockFrames) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(5));
+          continue;
+        }
+        const size_t floats = std::min(pending.size(), kBlockFrames * 2);
+        {
+          std::lock_guard<std::mutex> lock(g_player.mutex);
+          const size_t n = HistoryFrames();
+          for (size_t i = 0; i < floats / 2; ++i) {
+            const size_t at = size_t((g_player.written + i) % n) * 2;
+            g_player.history[at] = pending[i * 2];
+            g_player.history[at + 1] = pending[i * 2 + 1];
+          }
+          g_player.written += floats / 2;
+        }
+        SDL_PutAudioStreamData(stream, pending.data(), int(floats * sizeof(float)));
+        submitted += floats / 2;
+        pending.erase(pending.begin(), pending.begin() + floats);
+      }
+    };
+    bool any_played = false;
+    std::vector<char> buffer(64 * 1024);
+    for (size_t track = 0; !g_player.stop && !playlist.empty(); track = (track + 1) % playlist.size()) {
+      const std::string& file = playlist[track];
+      bool played = false;
+      std::string failures;  // Decoders that ran but gave no audio, with their exit status.
+      for (const auto& decoder : DecodersFor(file)) {
+        if (g_player.stop || played) break;
+        DecoderProcess process;
+        if (!process.Start(decoder.args)) continue;  // Not installed.
+        size_t carry = 0;  // Bytes of a frame split between reads.
+        while (!g_player.stop) {
+          const ssize_t got = process.Read(buffer.data() + carry, buffer.size() - carry, 50);
+          if (got < 0) {  // Nothing yet: keep the played count and the pause state current.
+            pump(false);
+            continue;
+          }
+          if (got == 0) break;
+          if (!played) {
+            REXLOG_CAT_INFO(rex::log::core(), "BBR: Visualiser playing track {} ({})", track + 1, decoder.name);
+            played = any_played = true;
+          }
+          const size_t have = carry + size_t(got);
+          const size_t whole = have / (2 * sizeof(float)) * (2 * sizeof(float));
+          const size_t old = pending.size();
+          pending.resize(old + whole / sizeof(float));
+          std::memcpy(pending.data() + old, buffer.data(), whole);
+          carry = have - whole;
+          std::memmove(buffer.data(), buffer.data() + whole, carry);
+          pump(false);
+        }
+        if (!played && !g_player.stop) {
+          if (!failures.empty()) failures += ", ";
+          failures += std::string(decoder.name) + " exit status " + std::to_string(process.Finish());
+        }
+      }
+      // No decoder program: WAV still plays through SDL.
+      if (!played && !g_player.stop) {
+        SDL_AudioSpec wav_spec{};
+        Uint8* wav = nullptr;
+        Uint32 wav_bytes = 0;
+        Uint8* converted = nullptr;
+        int converted_bytes = 0;
+        if (SDL_LoadWAV(file.c_str(), &wav_spec, &wav, &wav_bytes) &&
+            SDL_ConvertAudioSamples(&wav_spec, wav, int(wav_bytes), &spec, &converted, &converted_bytes)) {
+          REXLOG_CAT_INFO(rex::log::core(), "BBR: Visualiser playing track {} (WAV)", track + 1);
+          played = any_played = true;
+          const float* samples = reinterpret_cast<const float*>(converted);
+          const size_t count = size_t(converted_bytes) / (2 * sizeof(float)) * 2;
+          for (size_t at = 0; at < count && !g_player.stop; at += kBlockFrames * 2) {
+            pending.insert(pending.end(), samples + at, samples + std::min(count, at + kBlockFrames * 2));
+            pump(false);
+          }
+        }
+        SDL_free(converted);
+        SDL_free(wav);
+      }
+      if (played) {
+        pump(true);
+      } else if (!g_player.stop) {
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(file, error)) {
+          REXLOG_CAT_WARN(rex::log::core(), "BBR: Visualiser could not open track {}: {}", track + 1, file);
+        } else if (!failures.empty()) {
+          REXLOG_CAT_WARN(rex::log::core(), "BBR: Visualiser could not decode track {} ({}): {}", track + 1,
+                          failures, file);
+        } else {
+          REXLOG_CAT_WARN(rex::log::core(),
+                          "BBR: Visualiser could not decode track {}: install ffmpeg or GStreamer to play it",
+                          track + 1);
+        }
+      }
+      if (track + 1 == playlist.size() && !any_played) break;  // Nothing playable.
+    }
+    SDL_ClearAudioStream(stream);
+    SDL_DestroyAudioStream(stream);
+  }
+  g_player.running = false;
+}
+
+}  // namespace
+#endif
+
+namespace {
+
 void StartPlayer() {
   StopPlayer();
-  std::vector<std::wstring> playlist;
+  std::vector<MusicFile> playlist;
   {
     std::lock_guard<std::mutex> lock(g_player.mutex);
     playlist = g_player.playlist;
@@ -285,6 +586,11 @@ void StartPlayer() {
 }
 
 std::mutex g_control_mutex;  // Serialises Start/Stop from the guest and picker threads.
+
+}  // namespace
+
+#if defined(_WIN32)
+namespace {
 
 void OpenPicker(HWND owner) {
   const HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -322,7 +628,113 @@ HWND GameWindow() {
   return process == GetCurrentProcessId() ? window : nullptr;
 }
 
+void LaunchPicker() { std::thread(OpenPicker, GameWindow()).detach(); }
+
 }  // namespace
+
+#else  // Linux
+namespace {
+
+std::mutex g_ui_mutex;
+std::function<void(std::function<void()>)> g_ui_thread_runner;  // Set by the app.
+std::string g_last_folder;  // Where the last chosen music was (g_ui_mutex).
+
+// The picker opens where the last music came from, else in ~/Music, else home.
+std::string PickerFolder() {
+  {
+    std::lock_guard<std::mutex> lock(g_ui_mutex);
+    if (!g_last_folder.empty()) return g_last_folder;
+  }
+  const char* home = std::getenv("HOME");
+  if (!home || !*home) return {};
+  std::error_code error;
+  const auto music = std::filesystem::path(home) / "Music";
+  return (std::filesystem::is_directory(music, error) ? music : std::filesystem::path(home)).string() + "/";
+}
+
+void ShowPicker();
+
+// SDL calls this on the UI thread (portal) or on its own thread (zenity).
+void SDLCALL PickerDone(void*, const char* const* files, int) {
+  if (!files) {
+    REXLOG_CAT_WARN(rex::log::core(), "BBR: Visualiser file picker failed: {}", SDL_GetError());
+    // The desktop portal is there but did not answer: try zenity once.
+    const char* driver = SDL_GetHint(SDL_HINT_FILE_DIALOG_DRIVER);
+    std::function<void(std::function<void()>)> runner;
+    {
+      std::lock_guard<std::mutex> lock(g_ui_mutex);
+      runner = g_ui_thread_runner;
+    }
+    if ((!driver || !*driver) && runner && SDL_SetHint(SDL_HINT_FILE_DIALOG_DRIVER, "zenity")) {
+      runner(ShowPicker);
+      return;
+    }
+    g_picker_open = false;
+    return;
+  }
+  std::vector<MusicFile> chosen;
+  for (auto file = files; *file; ++file) chosen.emplace_back(*file);
+  if (chosen.empty()) {  // Cancelled.
+    g_picker_open = false;
+    return;
+  }
+  std::sort(chosen.begin(), chosen.end());  // Track-numbered names play in order.
+  {
+    std::lock_guard<std::mutex> lock(g_ui_mutex);
+    g_last_folder = std::filesystem::path(chosen.front()).parent_path().string() + "/";
+  }
+  REXLOG_CAT_INFO(rex::log::core(), "BBR: Visualiser music chosen: {} file(s)", chosen.size());
+  // Starting the player waits for the old one to end: not on the UI thread.
+  std::thread([chosen = std::move(chosen)]() mutable {
+    {
+      std::lock_guard<std::mutex> lock(g_player.mutex);
+      g_player.playlist = std::move(chosen);
+    }
+    {
+      std::lock_guard<std::mutex> control(g_control_mutex);
+      StartPlayer();
+    }
+    g_picker_open = false;
+  }).detach();
+}
+
+// UI thread: SDL's file dialog, as a modal child of the game window.
+void ShowPicker() {
+  SDL_Window* window = nullptr;
+  int count = 0;
+  if (SDL_Window** windows = SDL_GetWindows(&count)) {
+    if (count > 0) window = windows[0];
+    SDL_free(windows);
+  }
+  static const SDL_DialogFileFilter kFilters[] = {
+      {"Music files", "mp3;flac;ogg;oga;opus;wav;m4a;aac;wma"},
+      {"All files", "*"},
+  };
+  const std::string folder = PickerFolder();
+  SDL_ShowOpenFileDialog(PickerDone, nullptr, window, kFilters, int(std::size(kFilters)),
+                         folder.empty() ? nullptr : folder.c_str(), true);
+}
+
+void LaunchPicker() {
+  std::function<void(std::function<void()>)> runner;
+  {
+    std::lock_guard<std::mutex> lock(g_ui_mutex);
+    runner = g_ui_thread_runner;
+  }
+  if (!runner) {
+    g_picker_open = false;
+    return;
+  }
+  runner(ShowPicker);
+}
+
+}  // namespace
+
+void SetUiThreadRunner(std::function<void(std::function<void()>)> runner) {
+  std::lock_guard<std::mutex> lock(g_ui_mutex);
+  g_ui_thread_runner = std::move(runner);
+}
+#endif
 
 void SetCapture(uint32_t callback, bool enable) {
   REXLOG_CAT_INFO(rex::log::core(), "BBR: Visualiser capture {:08X} {}", callback, enable ? "on" : "off");
@@ -350,6 +762,9 @@ void NoteScreen(std::string_view screen) {
 }
 bool VisualiserActive() { return g_visualiser; }
 
+void NotePadButtons(uint16_t buttons) { g_pad_buttons.fetch_or(buttons); }
+
+#if defined(_WIN32)
 void PollSelectMusic() {
   static bool was_down = false;
   if (!g_visualiser) {
@@ -365,12 +780,27 @@ void PollSelectMusic() {
   const bool pressed = down && !was_down;
   was_down = down;
   if (!pressed || g_picker_open.exchange(true)) return;
-  std::thread(OpenPicker, window).detach();
+  LaunchPicker();
 }
+#else
+// X as the game read it on any pad: keyboard X, a controller's X, or a test press.
+void PollSelectMusic() {
+  static bool was_down = false;
+  const bool down = (g_pad_buttons.exchange(0) & 0x4000) != 0;  // X_INPUT_GAMEPAD_X
+  if (!g_visualiser) {
+    was_down = false;
+    return;
+  }
+  const bool pressed = down && !was_down;
+  was_down = down;
+  if (!pressed || g_picker_open.exchange(true)) return;
+  LaunchPicker();
+}
+#endif
 
 void RequestSelectMusic() {
   if (!g_session || g_picker_open.exchange(true)) return;
-  std::thread(OpenPicker, GameWindow()).detach();
+  LaunchPicker();
 }
 bool InVisualiserVisit() { return g_session; }
 
@@ -393,17 +823,6 @@ size_t TakePlayedChunks(float* out, size_t max_chunks) {
   }
   return chunks;
 }
-
-#else
-void SetCapture(uint32_t, bool) {}
-uint32_t CaptureCallback() { return 0; }
-void NoteScreen(std::string_view) {}
-void RequestSelectMusic() {}
-bool InVisualiserVisit() { return false; }
-bool VisualiserActive() { return false; }
-void PollSelectMusic() {}
-size_t TakePlayedChunks(float*, size_t) { return 0; }
-#endif
 
 }  // namespace bbr::music
 

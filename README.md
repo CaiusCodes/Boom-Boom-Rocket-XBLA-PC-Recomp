@@ -48,6 +48,7 @@ The installation is portable, with game files, saves and settings stored in `res
 ### Graphics & Performance
 
 - **Up to 4K resolution** with fullscreen and windowed modes
+- **High frame rates:** 60 (default), 90, 120, 180 or 240 FPS, your display's refresh rate, or unlimited, with the same song speed and hit timing at any rate
 - **V-Sync** and optional FPS counter
 - **Aspect Ratio:** 16:9 (default), 4:3, or ultrawide 21:9 and 32:9, switching live
 - **Render Scale:** 1x, 2x or 3x

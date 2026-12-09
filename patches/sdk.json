@@ -77,7 +77,7 @@
     {
       "file": "include/rex/system/interfaces/graphics.h",
       "rawSha256": "648BE06BF6CF7CEF92DE566165D1A97288482AB814B83A2D0A74D257C2768564",
-      "patchedSha256": "E12D022201C5E3ABEC2C222F31E33952E518E8112A18A71B6F287CB82AE24464",
+      "patchedSha256": "12DACAD81E3F68FD109045A303F81F380FC3933621D7A800D208943FCC7BFFD6",
       "edits": [
         {
           "index": 59,
@@ -96,6 +96,61 @@
             "  // Rebuild backend graphics state using the current configuration.",
             "  // Backends that don't support this may leave the default implementation.",
             "  virtual bool ReinitializeContext() { return false; }"
+          ]
+        },
+        {
+          "index": 97,
+          "remove": 0,
+          "insert": [
+            "",
+            "// BBR: frame timeline for performance work. Off (one cached check) unless the",
+            "// environment variable BBR_FRAME_TRACE names a file. Then guest vblanks, guest",
+            "// swaps, command processor swaps and host presents are written there as CSV",
+            "// with QueryPerformanceCounter time stamps, so game frames, rendered frames and",
+            "// presented frames can be told apart. tools/Analyze-FrameTrace.py reads it.",
+            "namespace rex::frame_trace {",
+            "enum class Event : uint32_t {",
+            "  kVblank = 1,         // guest vblank interrupt; a = 1 display-synced, 0 timer",
+            "  kGuestSwap = 2,      // guest VdSwap; a = guest thread cycles",
+            "  kCpSwap = 3,         // command processor ran the swap; a = its thread cycles",
+            "  kPresentBegin = 4,   // host Present call; a = 1 from the UI thread",
+            "  kPresentEnd = 5,     // a = HRESULT",
+            "  kRendererFrame = 6,  // native renderer frame; a = draws, b = bytes uploaded",
+            "  kWait = 7,           // a blocking wait; a = kind, b = microseconds",
+            "  kMark = 8,           // free use",
+            "};",
+            "bool Enabled();",
+            "void Record(Event event, uint64_t a = 0, uint64_t b = 0);",
+            "// Cycles the calling thread has run (QueryThreadCycleTime), 0 where unsupported.",
+            "uint64_t ThreadCycles();",
+            "// QueryPerformanceCounter ticks (steady clock elsewhere).",
+            "int64_t Now();",
+            "int64_t TicksPerSecond();",
+            "}  // namespace rex::frame_trace",
+            "",
+            "// BBR: guest-visible GPU progress, so guest waits for the GPU can sleep until",
+            "// the command processor moves on instead of spinning a host core, and a short",
+            "// sleep with a high resolution timer for frame pacing.",
+            "namespace rex::gpu_progress {",
+            "// Advanced by the command processor each time the guest can see it progress",
+            "// (the ring buffer read pointer write-back).",
+            "uint64_t Count();",
+            "void Advance();",
+            "// Returns once Count() differs from seen, or after about timeout_ms.",
+            "void WaitForChange(uint64_t seen, uint32_t timeout_ms);",
+            "// Sleeps about duration_us: a high resolution waitable timer where the host",
+            "// has one (sub-millisecond), else the system timer.",
+            "void PreciseSleep(uint32_t duration_us);",
+            "}  // namespace rex::gpu_progress",
+            "",
+            "// BBR: with vsync on, a frame rate above the display's refresh (or unlimited)",
+            "// turns vsync off for as long as it is chosen, so the game really runs at that",
+            "// rate. The vblank clock sets this; the presenter then presents without",
+            "// waiting for the display (tearing unless the display has VRR).",
+            "namespace rex::frame_pacing {",
+            "bool VsyncSuspended();",
+            "void SetVsyncSuspended(bool suspended);",
+            "}  // namespace rex::frame_pacing"
           ]
         }
       ]
@@ -239,34 +294,133 @@
     {
       "file": "src/graphics/command_processor.cpp",
       "rawSha256": "08EB7127374D639D05476E9CDA9751D70E93C295BE9F2169EEE53A56B00D1B55",
-      "patchedSha256": "F480286C52D47536A65F9B9C26000F94DDF060431A4A4CC1CD254675E6DBA74C",
+      "patchedSha256": "6B0DCD35AE99354B5AF07DF6AB2FCA3659C8A3BA76F5B887A948CCE61EF14E44",
       "edits": [
         {
-          "index": 37,
+          "index": 12,
           "remove": 0,
           "insert": [
+            "#include <chrono>"
+          ]
+        },
+        {
+          "index": 36,
+          "remove": 0,
+          "insert": [
+            "#include <rex/system/interfaces/graphics.h>",
+            "",
             "REXCVAR_DEFINE_DOUBLE(point_sprite_scale_x, 1.0, \"GPU\",",
             "                      \"Horizontal scale applied to point sprite sizes (for hosts that present the \"",
-            "                      \"guest image with non-square pixels, such as a stretched wide view)\");",
+            "                      \"guest image with non-square pixels, such as a stretched wide view)\");"
+          ]
+        },
+        {
+          "index": 39,
+          "remove": 0,
+          "insert": [
+            "REXCVAR_DEFINE_BOOL(gpu_wait_sleep, true, \"GPU\",",
+            "                    \"Let a command processor wait that lasts (WAIT_REG_MEM, usually for the \"",
+            "                    \"vblank) sleep until the guest changes something instead of spinning a core\");",
             ""
           ]
         },
         {
-          "index": 239,
+          "index": 241,
           "remove": 0,
           "insert": [
-            "}",
-            "",
             "bool CommandProcessor::ReinitializeContext() {",
             "  ShutdownContext();",
-            "  return SetupContext();"
+            "  return SetupContext();",
+            "}",
+            ""
+          ]
+        },
+        {
+          "index": 323,
+          "remove": 0,
+          "insert": [
+            "    // BBR: wake guest waits for ring buffer space (see gpu_progress).",
+            "    rex::gpu_progress::Advance();"
+          ]
+        },
+        {
+          "index": 443,
+          "remove": 0,
+          "insert": [
+            "      rex::gpu_progress::Advance();"
+          ]
+        },
+        {
+          "index": 1098,
+          "remove": 0,
+          "insert": [
+            "  if (rex::frame_trace::Enabled()) {",
+            "    rex::frame_trace::Record(rex::frame_trace::Event::kCpSwap, rex::frame_trace::ThreadCycles());",
+            "  }"
           ]
         },
         {
           "index": 1099,
           "remove": 0,
           "insert": [
-            "  guest_frame_count_.fetch_add(1, std::memory_order_relaxed);"
+            "  guest_frame_count_.fetch_add(1, std::memory_order_relaxed);",
+            "  if (rex::frame_trace::Enabled()) {",
+            "    rex::frame_trace::Record(rex::frame_trace::Event::kMark, 1, rex::frame_trace::ThreadCycles());",
+            "  }"
+          ]
+        },
+        {
+          "index": 1130,
+          "remove": 0,
+          "insert": [
+            "  int64_t trace_wait_start = 0;",
+            "  // BBR: a wait that lasts (the vblank wait lasts most of a frame) sleeps until",
+            "  // something the guest can see changes (gpu_progress: guest interrupts such as",
+            "  // the vblank, guest GPU register writes) or 1 ms passes, instead of yielding",
+            "  // in a loop that kept a host core busy all the time. The first 200 us still",
+            "  // yield, for waits the guest ends at once. The count is read before each",
+            "  // poll, so a change after the poll ends the sleep at once.",
+            "  const bool sleep_waits = REXCVAR_GET(gpu_wait_sleep);",
+            "  bool waiting = false;",
+            "  std::chrono::steady_clock::time_point wait_began;"
+          ]
+        },
+        {
+          "index": 1131,
+          "remove": 0,
+          "insert": [
+            "    const uint64_t progress_seen = rex::gpu_progress::Count();"
+          ]
+        },
+        {
+          "index": 1171,
+          "remove": 0,
+          "insert": [
+            "      if (!trace_wait_start && rex::frame_trace::Enabled()) {",
+            "        trace_wait_start = rex::frame_trace::Now();",
+            "      }"
+          ]
+        },
+        {
+          "index": 1172,
+          "remove": 0,
+          "insert": [
+            "      if (sleep_waits) {",
+            "        const auto now = std::chrono::steady_clock::now();",
+            "        if (!waiting) {",
+            "          waiting = true;",
+            "          wait_began = now;",
+            "        } else if (now - wait_began > std::chrono::microseconds(200)) {",
+            "          PrepareForWait();",
+            "          rex::gpu_progress::WaitForChange(progress_seen, 1);",
+            "          rex::thread::SyncMemory();",
+            "          ReturnFromWait();",
+            "          if (!worker_running_) {",
+            "            return false;",
+            "          }",
+            "          continue;",
+            "        }",
+            "      }"
           ]
         },
         {
@@ -276,6 +430,61 @@
             "        // BBR: yield instead of sleeping whole milliseconds. A sleep wakes up",
             "        // to a couple of milliseconds late, which makes frame times uneven.",
             "        rex::thread::MaybeYield();"
+          ]
+        },
+        {
+          "index": 1192,
+          "remove": 0,
+          "insert": [
+            "  if (trace_wait_start) {",
+            "    const int64_t waited = rex::frame_trace::Now() - trace_wait_start;",
+            "    rex::frame_trace::Record(rex::frame_trace::Event::kMark,",
+            "                             2 | (uint64_t(is_memory) << 8) | (uint64_t(wait_info & 7) << 12) |",
+            "                                 (uint64_t(poll_reg_addr) << 32),",
+            "                             uint64_t(waited * 1000000 / rex::frame_trace::TicksPerSecond()));",
+            "  }"
+          ]
+        },
+        {
+          "index": 1237,
+          "remove": 0,
+          "insert": [
+            "  rex::gpu_progress::Advance();"
+          ]
+        },
+        {
+          "index": 1254,
+          "remove": 0,
+          "insert": [
+            "  rex::gpu_progress::Advance();"
+          ]
+        },
+        {
+          "index": 1315,
+          "remove": 0,
+          "insert": [
+            "      rex::gpu_progress::Advance();"
+          ]
+        },
+        {
+          "index": 1361,
+          "remove": 0,
+          "insert": [
+            "  rex::gpu_progress::Advance();"
+          ]
+        },
+        {
+          "index": 1390,
+          "remove": 0,
+          "insert": [
+            "  rex::gpu_progress::Advance();"
+          ]
+        },
+        {
+          "index": 1424,
+          "remove": 0,
+          "insert": [
+            "    rex::gpu_progress::Advance();"
           ]
         }
       ]
@@ -419,12 +628,13 @@
     {
       "file": "src/ui/rex_app.cpp",
       "rawSha256": "834065C5BD252B99422D77E89B5C936EFA6F2652244152E71BBF9721BEB5E814",
-      "patchedSha256": "BB3911C78F8B14CB3F835D3DAAF25C12D8FDAABD09ACB569FFEE8123CD76F224",
+      "patchedSha256": "2D4708B31148BF57B9F701F4B421F90C8D6F5F92300B2801A8F96EA63E0E6B2A",
       "edits": [
         {
           "index": 13,
           "remove": 0,
           "insert": [
+            "#include <array>",
             "#include <chrono>"
           ]
         },
@@ -441,13 +651,24 @@
           "remove": 0,
           "insert": [
             "  // Feed the overlays actual guest-present FPS rather than host UI FPS.",
+            "  // BBR: the rate is updated every 0.25 s but measured over the last second",
+            "  // (four such steps), so a steady 100 FPS reads 99-101 instead of jumping",
+            "  // between 96 and 104 from counting whole frames in a quarter second.",
             "  {",
             "    auto last_time = std::chrono::steady_clock::now();",
             "    uint64_t last_frame_count = 0;",
             "    double last_fps = 0.0;",
+            "    struct Step {",
+            "      std::chrono::steady_clock::time_point time;",
+            "      uint64_t frames = 0;",
+            "    };",
+            "    std::array<Step, 4> steps{};",
+            "    size_t step_index = 0;",
+            "    size_t step_count = 0;",
             "",
             "    SetGuestFrameStats(",
-            "        [this, last_time, last_frame_count, last_fps]() mutable {",
+            "        [this, last_time, last_frame_count, last_fps, steps, step_index,",
+            "         step_count]() mutable {",
             "          ui::FrameStats stats;",
             "",
             "          if (!runtime_) {",
@@ -472,11 +693,16 @@
             "              std::chrono::duration<double>(now - last_time).count();",
             "",
             "          if (elapsed_seconds >= 0.25) {",
-            "            const uint64_t frame_delta =",
-            "                frame_count - last_frame_count;",
-            "",
-            "            last_fps =",
-            "                static_cast<double>(frame_delta) / elapsed_seconds;",
+            "            if (elapsed_seconds > 2.0) {",
+            "              step_count = 0;  // stalled (loading, window moved): start over",
+            "            }",
+            "            steps[step_index] = {last_time, last_frame_count};",
+            "            step_index = (step_index + 1) % steps.size();",
+            "            step_count = std::min(step_count + 1, steps.size());",
+            "            // The oldest step kept: up to a second back.",
+            "            const Step& from = steps[(step_index + steps.size() - step_count) % steps.size()];",
+            "            const double span = std::chrono::duration<double>(now - from.time).count();",
+            "            last_fps = span > 0.0 ? static_cast<double>(frame_count - from.frames) / span : 0.0;",
             "",
             "            last_frame_count = frame_count;",
             "            last_time = now;",
@@ -679,7 +905,7 @@
     {
       "file": "src/graphics/graphics_system.cpp",
       "rawSha256": "26F2CC48303E1638C9E5A0C7C90D9C02902E6F678EF745339A9F6606BAE621AF",
-      "patchedSha256": "105F2C8BDDC05813EBDC4595543AD09377BF171670EBE4DE1A91DB004A6D20FA",
+      "patchedSha256": "ACE1BDE65A7914E6A33825D4E965F8E515B2F1B2B7FDB0864D616160D1006A25",
       "edits": [
         {
           "index": 15,
@@ -687,6 +913,20 @@
           "insert": [
             "#include <chrono>",
             "#include <cmath>"
+          ]
+        },
+        {
+          "index": 19,
+          "remove": 0,
+          "insert": [
+            "#include <string>"
+          ]
+        },
+        {
+          "index": 32,
+          "remove": 0,
+          "insert": [
+            "#include <rex/system/interfaces/graphics.h>"
           ]
         },
         {
@@ -700,9 +940,23 @@
             "#endif  // REX_PLATFORM_WIN32",
             "",
             "REXCVAR_DEFINE_BOOL(vblank_display_sync, true, \"GPU\",",
-            "                    \"With vsync on, tick the guest vblank on the display's own refresh (desktop \"",
-            "                    \"compositor) when the display runs at the guest refresh rate, instead of a \"",
-            "                    \"timer that drifts against it\");",
+            "                    \"Tick the guest vblank on the display's own refresh (desktop compositor) when \"",
+            "                    \"the display runs at the chosen frame rate, instead of a timer that drifts \"",
+            "                    \"against it\");",
+            "",
+            "REXCVAR_DEFINE_BOOL(vblank_precise_sleep, true, \"GPU\",",
+            "                    \"Sleep on a high resolution timer between timer-driven guest vblanks instead \"",
+            "                    \"of yielding for the last 2 ms\");",
+            "",
+            "REXCVAR_DEFINE_INT32(frame_rate_limit, 60, \"GPU\",",
+            "                     \"Game frame rate (guest vblanks a second): 30-1000, -1 for every refresh of \"",
+            "                     \"the display, 0 for unlimited. With vsync on, unlimited and rates above the \"",
+            "                     \"display's refresh turn vsync off while chosen (vsync_off_above_display)\");",
+            "",
+            "REXCVAR_DEFINE_BOOL(vsync_off_above_display, true, \"GPU\",",
+            "                    \"With vsync on, a frame rate above the display's refresh or unlimited turns \"",
+            "                    \"vsync off while it is chosen, so the game runs at that rate (tearing unless \"",
+            "                    \"the display has VRR). False: such rates follow the display instead\");",
             ""
           ]
         },
@@ -719,13 +973,13 @@
           "insert": []
         },
         {
-          "index": 81,
+          "index": 82,
           "remove": 0,
           "insert": [
-            "",
             "uint64_t GraphicsSystem::guest_frame_count() const {",
             "  return command_processor_ ? command_processor_->guest_frame_count() : 0;",
-            "}"
+            "}",
+            ""
           ]
         },
         {
@@ -743,17 +997,30 @@
           ]
         },
         {
+          "index": 160,
+          "remove": 2,
+          "insert": []
+        },
+        {
           "index": 164,
           "remove": 0,
           "insert": [
-            "        // BBR: display sync. DwmFlush returns at the compositor's next vertical",
-            "        // blank. The first 30 returns measure the display's refresh; it is used",
-            "        // only when that matches the guest rate (a 144 Hz display keeps the",
-            "        // 60 Hz timer). A failure or returns that come at once (no",
-            "        // composition) fall back to the timer for good.",
+            "        // BBR: the game draws one frame per guest vblank and times everything",
+            "        // from the clock or the music, so the vblank rate is its frame rate.",
+            "        // frame_rate_limit picks it: N frames a second, -1 every display",
+            "        // refresh, 0 unlimited (1000 a second). Vsync decides host tearing and",
+            "        // caps the rate at the display's refresh (below).",
+            "        //",
+            "        // Display sync: DwmFlush returns at the compositor's next vertical",
+            "        // blank. The first 30 returns measure the display's refresh. A fixed",
+            "        // rate follows the display only when the display runs at that rate",
+            "        // (within 4%), else an evenly spaced timer; -1 always follows it. A",
+            "        // failure or returns that come at once (no composition) fall back to",
+            "        // the timer for good.",
             "        using SteadyClock = std::chrono::steady_clock;",
             "        bool display_sync_usable = true;",
             "        bool display_sync_checked = false;",
+            "        double display_hz = 0.0;",
             "        uint32_t display_sync_misfires = 0;",
             "        uint32_t display_sync_samples = 0;",
             "        SteadyClock::time_point display_sync_start;"
@@ -763,9 +1030,47 @@
           "index": 165,
           "remove": 4,
           "insert": [
-            "          const bool limited = REXCVAR_GET(vsync);",
+            "          int32_t frame_limit = REXCVAR_GET(frame_rate_limit);",
+            "          const double wanted_hz = std::clamp(double(frame_limit), 30.0, 1000.0);",
+            "          // With vsync on the display shows at most one frame per refresh, so",
+            "          // a rate above the display's refresh (or unlimited) can't be both",
+            "          // synced and reached. By default vsync is then off while that rate",
+            "          // is chosen: the timer below paces the game at it and the presenter",
+            "          // stops waiting for the display. With vsync_off_above_display off,",
+            "          // such rates follow the display instead (a guest running faster",
+            "          // than a synced presenter gave an uneven 94-128 FPS at 240 on a",
+            "          // 100 Hz display).",
+            "          const bool above_display =",
+            "              frame_limit == 0 || (frame_limit > 0 && display_sync_checked && display_hz > 0.0 &&",
+            "                                   wanted_hz > display_hz * 1.04);",
+            "          bool vsync_suspended = false;",
+            "          if (REXCVAR_GET(vsync) && above_display) {",
+            "            if (REXCVAR_GET(vsync_off_above_display)) {",
+            "              vsync_suspended = true;",
+            "            } else {",
+            "              frame_limit = -1;",
+            "            }",
+            "          }",
+            "          if (vsync_suspended != rex::frame_pacing::VsyncSuspended()) {",
+            "            rex::frame_pacing::SetVsyncSuspended(vsync_suspended);",
+            "            if (vsync_suspended) {",
+            "              REXGPU_INFO(\"GPU VSync: {} is above the display's refresh, vsync off while chosen\",",
+            "                          frame_limit == 0 ? std::string(\"unlimited\")",
+            "                                           : std::to_string(frame_limit) + \" FPS\");",
+            "            } else {",
+            "              REXGPU_INFO(\"GPU VSync: vsync follows the setting again\");",
+            "            }",
+            "          }",
+            "          bool follow_display = false;",
+            "          if (frame_limit < 0) {",
+            "            follow_display = true;",
+            "          } else if (frame_limit > 0) {",
+            "            follow_display = !display_sync_checked ||",
+            "                             (display_hz > 0.0 && std::abs(display_hz - wanted_hz) <= wanted_hz * 0.04);",
+            "          }",
+            "          follow_display = follow_display && REXCVAR_GET(vblank_display_sync);",
             "#if REX_PLATFORM_WIN32",
-            "          if (limited && display_sync_usable && REXCVAR_GET(vblank_display_sync)) {",
+            "          if (follow_display && display_sync_usable) {",
             "            const auto before = SteadyClock::now();",
             "            const long hr = DwmFlush();",
             "            const auto after = SteadyClock::now();",
@@ -790,14 +1095,9 @@
             "                const double period =",
             "                    std::chrono::duration<double>(after - display_sync_start).count() /",
             "                    double(display_sync_samples - 1);",
-            "                const double display_hz = period > 0.0 ? 1.0 / period : 0.0;",
+            "                display_hz = period > 0.0 ? 1.0 / period : 0.0;",
             "                display_sync_checked = true;",
-            "                if (std::abs(display_hz - refresh_rate_hz) > refresh_rate_hz * 0.04) {",
-            "                  display_sync_usable = false;",
-            "                }",
-            "                REXGPU_INFO(\"GPU VSync: display refresh {:.2f} Hz, guest {:.2f} Hz: {}\",",
-            "                            display_hz, refresh_rate_hz,",
-            "                            display_sync_usable ? \"ticking on the display\" : \"using the timer\");",
+            "                REXGPU_INFO(\"GPU VSync: display refresh {:.2f} Hz\", display_hz);",
             "              }",
             "            }",
             "            MarkVblank();",
@@ -805,10 +1105,18 @@
             "            continue;",
             "          }",
             "#endif  // REX_PLATFORM_WIN32",
-            "          // Timer: sleep while the next vblank is more than ~2 ms away, then",
-            "          // yield until it is due, so vblanks are evenly spaced instead of",
-            "          // landing on sleep boundaries.",
-            "          const uint64_t interval_ticks = limited ? vsync_interval_ticks : no_vsync_interval_ticks;",
+            "          // Timer: sleep on a high resolution timer until about 0.5 ms before",
+            "          // the next vblank, then yield until it is due, so vblanks are evenly",
+            "          // spaced without spinning for the last 2 ms of every frame.",
+            "          uint64_t interval_ticks = no_vsync_interval_ticks;",
+            "          if (frame_limit != 0) {",
+            "            // A set rate, or the display's when it can't be followed",
+            "            // (measured, else the guest video mode's).",
+            "            const double hz = frame_limit > 0      ? wanted_hz",
+            "                              : display_hz >= 30.0 ? display_hz",
+            "                                                   : refresh_rate_hz;",
+            "            interval_ticks = std::max(uint64_t(1), uint64_t(double(guest_tick_frequency) / hz));",
+            "          }",
             "          const uint64_t current_time = chrono::Clock::QueryGuestTickCount();",
             "          if (current_time - last_frame_time >= interval_ticks) {"
           ]
@@ -820,26 +1128,55 @@
             "            if (current_time - last_frame_time > 4 * interval_ticks) {",
             "              last_frame_time = current_time;  // fell far behind: start again from now",
             "            }",
-            "            continue;"
+            "            continue;",
+            "          }",
+            "          const uint64_t remaining = interval_ticks - (current_time - last_frame_time);",
+            "          const uint64_t remaining_us = remaining * 1000000 / guest_tick_frequency;",
+            "          if (frame_limit == 0 && remaining_us > 50 && REXCVAR_GET(vblank_precise_sleep)) {",
+            "            // Unlimited: 1000 ticks a second only so the game never waits",
+            "            // long; their exact spacing doesn't matter, so no spinning.",
+            "            rex::gpu_progress::PreciseSleep(uint32_t(remaining_us));",
+            "          } else if (remaining_us > 700 && REXCVAR_GET(vblank_precise_sleep)) {",
+            "            rex::gpu_progress::PreciseSleep(uint32_t(std::min<uint64_t>(remaining_us - 500, 4000)));",
+            "          } else if (remaining > guest_tick_frequency / 500) {",
+            "            rex::thread::Sleep(std::chrono::milliseconds(1));",
+            "          } else {",
+            "            rex::thread::MaybeYield();"
           ]
         },
         {
           "index": 172,
           "remove": 1,
-          "insert": [
-            "          const uint64_t remaining = interval_ticks - (current_time - last_frame_time);",
-            "          if (remaining > guest_tick_frequency / 500) {",
-            "            rex::thread::Sleep(std::chrono::milliseconds(1));",
-            "          } else {",
-            "            rex::thread::MaybeYield();",
-            "          }"
-          ]
+          "insert": []
         },
         {
           "index": 189,
           "remove": 0,
           "insert": [
             "  rex::cvar::UnregisterChangeCallbacks(\"swap_post_effect\");"
+          ]
+        },
+        {
+          "index": 289,
+          "remove": 0,
+          "insert": [
+            "  // BBR: wake command processor waits on guest writes (see gpu_progress).",
+            "  rex::gpu_progress::Advance();"
+          ]
+        },
+        {
+          "index": 325,
+          "remove": 0,
+          "insert": [
+            "  // BBR: the callback updates what guest GPU waits poll (see gpu_progress).",
+            "  rex::gpu_progress::Advance();"
+          ]
+        },
+        {
+          "index": 331,
+          "remove": 0,
+          "insert": [
+            "  rex::frame_trace::Record(rex::frame_trace::Event::kVblank);"
           ]
         },
         {
@@ -976,8 +1313,222 @@
     {
       "file": "src/kernel/xboxkrnl/xboxkrnl_video.cpp",
       "rawSha256": "5E8FA946B62678CCF8A29BBDA170F5365AF881238C1F77F1FF85E198116239F3",
-      "patchedSha256": "46AA43FCF0005F1A631771B53D65115D72F89E147C0A0751669CD0D6420B3087",
+      "patchedSha256": "045607D12DDDD654FA99768532D680752FFFB8CB2BA47251AE8F33DAE72DE974",
       "edits": [
+        {
+          "index": 34,
+          "remove": 0,
+          "insert": [
+            "#include <rex/system/interfaces/graphics.h>",
+            "",
+            "#include <chrono>",
+            "#include <condition_variable>",
+            "#include <cstdio>",
+            "#include <cstdlib>",
+            "#include <mutex>",
+            "#include <thread>",
+            "#include <vector>",
+            "#if REX_PLATFORM_WIN32",
+            "#include <intrin.h>",
+            "#include <windows.h>",
+            "#endif",
+            "",
+            "// BBR: frame timeline (see rex/system/interfaces/graphics.h).",
+            "namespace rex::frame_trace {",
+            "namespace {",
+            "struct TraceEntry {",
+            "  int64_t time;",
+            "  uint64_t a;",
+            "  uint64_t b;",
+            "  uint32_t thread;",
+            "  uint32_t event;",
+            "};",
+            "struct TraceState {",
+            "  std::mutex mutex;",
+            "  std::vector<TraceEntry> pending;",
+            "  FILE* file = nullptr;",
+            "};",
+            "uint64_t ReadTsc() {",
+            "#if REX_PLATFORM_WIN32",
+            "  return __rdtsc();",
+            "#else",
+            "  return 0;",
+            "#endif",
+            "}",
+            "TraceState* GetTraceState() {",
+            "  static TraceState* state = []() -> TraceState* {",
+            "    const char* path = std::getenv(\"BBR_FRAME_TRACE\");",
+            "    if (!path || !*path) {",
+            "      return nullptr;",
+            "    }",
+            "    FILE* file = std::fopen(path, \"wb\");",
+            "    if (!file) {",
+            "      return nullptr;",
+            "    }",
+            "    auto* s = new TraceState();",
+            "    s->file = file;",
+            "    s->pending.reserve(1 << 16);",
+            "    std::fprintf(file, \"# frame_trace v1 ticks_per_second %lld\\n# sync tsc %llu time %lld\\n\",",
+            "                 (long long)TicksPerSecond(), (unsigned long long)ReadTsc(), (long long)Now());",
+            "    std::fprintf(file, \"time,thread,event,a,b\\n\");",
+            "    std::fflush(file);",
+            "    std::thread([s] {",
+            "      std::vector<TraceEntry> batch;",
+            "      batch.reserve(1 << 16);",
+            "      for (;;) {",
+            "        std::this_thread::sleep_for(std::chrono::milliseconds(250));",
+            "        {",
+            "          std::lock_guard<std::mutex> lock(s->mutex);",
+            "          batch.swap(s->pending);",
+            "        }",
+            "        for (const TraceEntry& e : batch) {",
+            "          std::fprintf(s->file, \"%lld,%u,%u,%llu,%llu\\n\", (long long)e.time, e.thread, e.event,",
+            "                       (unsigned long long)e.a, (unsigned long long)e.b);",
+            "        }",
+            "        std::fprintf(s->file, \"# sync tsc %llu time %lld\\n\", (unsigned long long)ReadTsc(),",
+            "                     (long long)Now());",
+            "        std::fflush(s->file);",
+            "        batch.clear();",
+            "      }",
+            "    }).detach();",
+            "    return s;",
+            "  }();",
+            "  return state;",
+            "}",
+            "}  // namespace",
+            "",
+            "bool Enabled() { return GetTraceState() != nullptr; }",
+            "",
+            "void Record(Event event, uint64_t a, uint64_t b) {",
+            "  TraceState* s = GetTraceState();",
+            "  if (!s) {",
+            "    return;",
+            "  }",
+            "  TraceEntry e;",
+            "  e.time = Now();",
+            "  e.a = a;",
+            "  e.b = b;",
+            "#if REX_PLATFORM_WIN32",
+            "  e.thread = uint32_t(GetCurrentThreadId());",
+            "#else",
+            "  e.thread = 0;",
+            "#endif",
+            "  e.event = uint32_t(event);",
+            "  std::lock_guard<std::mutex> lock(s->mutex);",
+            "  s->pending.push_back(e);",
+            "}",
+            "",
+            "uint64_t ThreadCycles() {",
+            "#if REX_PLATFORM_WIN32",
+            "  ULONG64 cycles = 0;",
+            "  QueryThreadCycleTime(GetCurrentThread(), &cycles);",
+            "  return cycles;",
+            "#else",
+            "  return 0;",
+            "#endif",
+            "}",
+            "",
+            "int64_t Now() {",
+            "#if REX_PLATFORM_WIN32",
+            "  LARGE_INTEGER t;",
+            "  QueryPerformanceCounter(&t);",
+            "  return t.QuadPart;",
+            "#else",
+            "  return std::chrono::duration_cast<std::chrono::nanoseconds>(",
+            "             std::chrono::steady_clock::now().time_since_epoch())",
+            "      .count();",
+            "#endif",
+            "}",
+            "",
+            "int64_t TicksPerSecond() {",
+            "#if REX_PLATFORM_WIN32",
+            "  LARGE_INTEGER f;",
+            "  QueryPerformanceFrequency(&f);",
+            "  return f.QuadPart;",
+            "#else",
+            "  return 1000000000;",
+            "#endif",
+            "}",
+            "}  // namespace rex::frame_trace",
+            "",
+            "// BBR: guest-visible GPU progress (see rex/system/interfaces/graphics.h).",
+            "namespace rex::gpu_progress {",
+            "namespace {",
+            "std::atomic<uint64_t> g_count{0};",
+            "std::atomic<uint32_t> g_waiters{0};",
+            "std::mutex g_mutex;",
+            "std::condition_variable g_changed;",
+            "}  // namespace",
+            "",
+            "uint64_t Count() { return g_count.load(); }",
+            "",
+            "void Advance() {",
+            "  g_count.fetch_add(1);",
+            "  // A waiter counts itself before it checks the count, so either it sees this",
+            "  // change or this sees it and wakes it.",
+            "  if (g_waiters.load()) {",
+            "    std::lock_guard<std::mutex> lock(g_mutex);",
+            "    g_changed.notify_all();",
+            "  }",
+            "}",
+            "",
+            "void WaitForChange(uint64_t seen, uint32_t timeout_ms) {",
+            "  if (g_count.load() != seen) {",
+            "    return;",
+            "  }",
+            "  std::unique_lock<std::mutex> lock(g_mutex);",
+            "  g_waiters.fetch_add(1);",
+            "  g_changed.wait_for(lock, std::chrono::milliseconds(std::max<uint32_t>(timeout_ms, 1)),",
+            "                     [seen] { return g_count.load() != seen; });",
+            "  g_waiters.fetch_sub(1);",
+            "}",
+            "",
+            "void PreciseSleep(uint32_t duration_us) {",
+            "#if REX_PLATFORM_WIN32",
+            "  // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION (Windows 10 1803+) wakes within",
+            "  // about 0.5 ms without raising the system timer resolution.",
+            "  struct Timer {",
+            "    HANDLE handle = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002, TIMER_ALL_ACCESS);",
+            "    ~Timer() {",
+            "      if (handle) {",
+            "        CloseHandle(handle);",
+            "      }",
+            "    }",
+            "  };",
+            "  thread_local Timer timer;",
+            "  if (timer.handle) {",
+            "    LARGE_INTEGER due;",
+            "    due.QuadPart = -int64_t(duration_us) * 10;  // relative, 100 ns units",
+            "    if (SetWaitableTimer(timer.handle, &due, 0, nullptr, nullptr, FALSE) &&",
+            "        WaitForSingleObject(timer.handle, INFINITE) == WAIT_OBJECT_0) {",
+            "      return;",
+            "    }",
+            "  }",
+            "  // No high resolution timer (Windows before 10 1803, some Wine versions):",
+            "  // sleep only when a whole 1 ms timer tick fits, as the callers did before.",
+            "  if (duration_us >= 1500) {",
+            "    Sleep(1);",
+            "  } else {",
+            "    SwitchToThread();",
+            "  }",
+            "#else",
+            "  std::this_thread::sleep_for(std::chrono::microseconds(duration_us));",
+            "#endif",
+            "}",
+            "}  // namespace rex::gpu_progress",
+            "",
+            "// BBR: vsync suspended above the display's refresh (see rex/system/interfaces/graphics.h).",
+            "namespace rex::frame_pacing {",
+            "namespace {",
+            "std::atomic<bool> g_vsync_suspended{false};",
+            "}  // namespace",
+            "bool VsyncSuspended() { return g_vsync_suspended.load(std::memory_order_relaxed); }",
+            "void SetVsyncSuspended(bool suspended) {",
+            "  g_vsync_suspended.store(suspended, std::memory_order_relaxed);",
+            "}",
+            "}  // namespace rex::frame_pacing"
+          ]
+        },
         {
           "index": 240,
           "remove": 1,
@@ -987,14 +1538,47 @@
             "  // every wider mode, including 16:9 and ultrawide, remains widescreen.",
             "  video_mode->is_widescreen = display_width * 3 > display_height * 4;"
           ]
+        },
+        {
+          "index": 447,
+          "remove": 0,
+          "insert": [
+            "  if (rex::frame_trace::Enabled()) {",
+            "    rex::frame_trace::Record(rex::frame_trace::Event::kGuestSwap,",
+            "                             rex::frame_trace::ThreadCycles());",
+            "  }"
+          ]
         }
       ]
     },
     {
       "file": "src/ui/presenter.cpp",
       "rawSha256": "59FBDFBBE8EEA7D589976BF1FD019D786CC7F1BBED154C6A6A16E18ADBDAD8D4",
-      "patchedSha256": "2C7805BC2B0335BE821F3B2A7A92BB5E400060BFA3288575F7C18A19E3881B56",
+      "patchedSha256": "874D34D771B4CD95B6942D7C19A16004B8483B9BA76117784FAD7BC6F2F97029",
       "edits": [
+        {
+          "index": 14,
+          "remove": 0,
+          "insert": [
+            "#include <chrono>"
+          ]
+        },
+        {
+          "index": 20,
+          "remove": 0,
+          "insert": [
+            "#include <rex/system/interfaces/graphics.h>"
+          ]
+        },
+        {
+          "index": 28,
+          "remove": 0,
+          "insert": [
+            "REXCVAR_DEFINE_BOOL(ui_repaint_on_vblank_thread, true, \"UI/Presenter\",",
+            "                    \"Request UI-only repaints from the vblank thread instead of blocking the UI \"",
+            "                    \"thread until the vblank, and skip them while the game draws new frames\");"
+          ]
+        },
         {
           "index": 45,
           "remove": 2,
@@ -1024,10 +1608,9 @@
           ]
         },
         {
-          "index": 86,
+          "index": 87,
           "remove": 0,
           "insert": [
-            "",
             "// Integer settings so they can change while the presenter reads them.",
             "REXCVAR_DEFINE_INT32(present_source_aspect, 0, \"UI/Presenter\",",
             "                     \"Aspect ratio of the guest image: 0 display (guest video mode), \"",
@@ -1052,7 +1635,53 @@
             "",
             "REXCVAR_DEFINE_INT32(present_stretch_aspect_y, 0, \"UI/Presenter\",",
             "                     \"Height part of present_stretch_aspect_x; 0 keeps the source aspect ratio\")",
-            "    .range(0, 100000);"
+            "    .range(0, 100000);",
+            ""
+          ]
+        },
+        {
+          "index": 483,
+          "remove": 1,
+          "insert": [
+            "      // BBR: with ui_repaint_on_vblank_thread the DXGI tick thread paces",
+            "      // UI-only repaints instead, so the UI thread never blocks here.",
+            "      if (!REXCVAR_GET(ui_repaint_on_vblank_thread)) {",
+            "        WaitForUITickFromUIThread();",
+            "      }"
+          ]
+        },
+        {
+          "index": 543,
+          "remove": 0,
+          "insert": [
+            "#if REX_PLATFORM_WIN32",
+            "  if (request_repaint_at_tick && !request_repaint_immediately &&",
+            "      REXCVAR_GET(ui_repaint_on_vblank_thread)) {",
+            "    // BBR: let the DXGI tick thread request it at the next vblank (see",
+            "    // ui_paint_at_tick_pending_). Without vblanks to wait for (no DXGI output,",
+            "    // as when the monitor sleeps and Windows drops it) the thread requests it",
+            "    // after a short timeout instead; requesting it here at once repainted the",
+            "    // UI thousands of times a second in that state. Set under the tick mutex",
+            "    // so the thread, which checks it under that mutex, can't miss it.",
+            "    {",
+            "      std::unique_lock<std::mutex> dxgi_ui_tick_lock(dxgi_ui_tick_mutex_);",
+            "      ui_paint_at_tick_pending_.store(true, std::memory_order_relaxed);",
+            "    }",
+            "    dxgi_ui_tick_control_condition_.notify_all();",
+            "    request_repaint_at_tick = false;",
+            "  }",
+            "#endif"
+          ]
+        },
+        {
+          "index": 569,
+          "remove": 0,
+          "insert": [
+            "    last_guest_output_refresh_ns_.store(",
+            "        std::chrono::duration_cast<std::chrono::nanoseconds>(",
+            "            std::chrono::steady_clock::now().time_since_epoch())",
+            "            .count(),",
+            "        std::memory_order_relaxed);"
           ]
         },
         {
@@ -1290,19 +1919,90 @@
           "insert": [
             "      letterbox_clear_rectangle_right.width = host_rt_width - letterbox_right;"
           ]
+        },
+        {
+          "index": 1635,
+          "remove": 0,
+          "insert": [
+            "  // BBR: a pending UI-only repaint is requested at a vblank (or, without",
+            "  // vblanks, after a short timeout), unless the guest refreshed its output in",
+            "  // the last 50 ms (then its next frame repaints the UI). Not holding the tick",
+            "  // mutex while taking the paint mode one, the order the UI thread takes them in.",
+            "  auto request_pending_ui_paint = [&]() {",
+            "    if (!ui_paint_at_tick_pending_.load(std::memory_order_relaxed)) {",
+            "      return;",
+            "    }",
+            "    const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(",
+            "                               std::chrono::steady_clock::now().time_since_epoch())",
+            "                               .count();",
+            "    if (now_ns - last_guest_output_refresh_ns_.load(std::memory_order_relaxed) > 50000000 &&",
+            "        ui_paint_at_tick_pending_.exchange(false, std::memory_order_relaxed)) {",
+            "      dxgi_ui_tick_lock.unlock();",
+            "      {",
+            "        std::lock_guard<std::mutex> paint_mode_lock(paint_mode_mutex_);",
+            "        if (paint_mode_ == PaintMode::kUIThreadOnRequest) {",
+            "          RequestPaintOrConnectionRecoveryViaWindow(false);",
+            "        }",
+            "      }",
+            "      dxgi_ui_tick_lock.lock();",
+            "    }",
+            "  };"
+          ]
+        },
+        {
+          "index": 1640,
+          "remove": 1,
+          "insert": [
+            "      if (ui_paint_at_tick_pending_.load(std::memory_order_relaxed)) {",
+            "        // No vblank to wait for: about 60 UI-only repaints a second at most.",
+            "        dxgi_ui_tick_control_condition_.wait_for(dxgi_ui_tick_lock,",
+            "                                                 std::chrono::milliseconds(16));",
+            "        if (!dxgi_ui_tick_thread_shutdown_ && !AreDXGIUITicksWaitable(dxgi_ui_tick_lock)) {",
+            "          request_pending_ui_paint();",
+            "        }",
+            "      } else {",
+            "        dxgi_ui_tick_control_condition_.wait(dxgi_ui_tick_lock);",
+            "      }"
+          ]
+        },
+        {
+          "index": 1650,
+          "remove": 1,
+          "insert": [
+            "      const auto wait_start = std::chrono::steady_clock::now();",
+            "      wait_succeeded = SUCCEEDED(dxgi_output->WaitForVBlank());",
+            "      // BBR: with the monitor asleep or disconnected (Windows then shows a",
+            "      // virtual display), WaitForVBlank returns at once and this thread spun a",
+            "      // whole core, ticking UI-only repaints thousands of times a second. A",
+            "      // real vblank wait from right after the last one takes over 0.5 ms at any",
+            "      // refresh rate up to 2000 Hz, so a quicker return is not a vblank:",
+            "      // pace those at about 60 a second.",
+            "      if (wait_succeeded && REXCVAR_GET(ui_repaint_on_vblank_thread) &&",
+            "          std::chrono::steady_clock::now() - wait_start < std::chrono::microseconds(500)) {",
+            "        std::this_thread::sleep_for(std::chrono::milliseconds(16));",
+            "      }"
+          ]
+        },
+        {
+          "index": 1661,
+          "remove": 0,
+          "insert": [
+            "    if (wait_succeeded) {",
+            "      request_pending_ui_paint();",
+            "    }"
+          ]
         }
       ]
     },
     {
       "file": "include/rex/ui/presenter.h",
       "rawSha256": "7F053B9EED03291CED11BE4296C6F91B68E84BC097B73E78E61AAA6090D70F20",
-      "patchedSha256": "D541B331F9C4F6A18B13C5C52F9536531BFFA32FAF8B270F2856B4DB6F3F255B",
+      "patchedSha256": "9737821AF3152381E04DFCA6F882F85357B3B96C5AEFEAD4F4BFEC7E23F84033",
       "edits": [
         {
-          "index": 35,
+          "index": 36,
           "remove": 0,
           "insert": [
-            "",
             "// The spatial CAS and FSR 1 guest output effects use shader bytecode that is",
             "// already in this repository (ui/shaders/bytecode), so they need no FidelityFX",
             "// SDK download. Enable them in every build so the effect can be chosen while",
@@ -1311,7 +2011,8 @@
             "// REX_HAS_FIDELITYFX_RUNTIME.",
             "#ifndef REX_HAS_FIDELITYFX_SDK",
             "#define REX_HAS_FIDELITYFX_SDK 1",
-            "#endif"
+            "#endif",
+            ""
           ]
         },
         {
@@ -1322,14 +2023,54 @@
             "  // changed effect, sharpness or dither setting applies without a restart.",
             "  void ReloadGuestOutputPaintConfigFromUIThread();"
           ]
+        },
+        {
+          "index": 934,
+          "remove": 0,
+          "insert": [
+            "  // BBR: a UI-only repaint (the UI drawers asked for another frame) waits for",
+            "  // the next display vblank on the DXGI tick thread instead of blocking the UI",
+            "  // thread (which delayed window input), and is dropped while the guest keeps",
+            "  // refreshing its output, as each new guest frame repaints the UI anyway.",
+            "  std::atomic<bool> ui_paint_at_tick_pending_{false};",
+            "  // steady_clock nanoseconds of the last guest output refresh with an image.",
+            "  std::atomic<int64_t> last_guest_output_refresh_ns_{0};"
+          ]
         }
       ]
     },
     {
       "file": "src/ui/d3d12/d3d12_presenter.cpp",
       "rawSha256": "1763E91F87470754C3943E0E2443A59FA8848F816EE8F4937D08C0D3174DD502",
-      "patchedSha256": "F1004E89DC6B944FAE4E6AC2523C28B8F25E24F2823DE7ED685A45924C8CC592",
+      "patchedSha256": "257DA6C26A4152F7EE88E6094B2B9F1E2797788F2B41105D1CEC2513BE554E5D",
       "edits": [
+        {
+          "index": 25,
+          "remove": 0,
+          "insert": [
+            "#include <rex/system/interfaces/graphics.h>"
+          ]
+        },
+        {
+          "index": 562,
+          "remove": 0,
+          "insert": [
+            "    const int64_t wait_start = rex::frame_trace::Enabled() ? rex::frame_trace::Now() : 0;"
+          ]
+        },
+        {
+          "index": 564,
+          "remove": 0,
+          "insert": [
+            "    if (wait_start) {",
+            "      const int64_t waited = rex::frame_trace::Now() - wait_start;",
+            "      if (waited * 20000 > rex::frame_trace::TicksPerSecond()) {  // > 50 us",
+            "        rex::frame_trace::Record(rex::frame_trace::Event::kWait, 3,",
+            "                                 uint64_t(waited * 1000000 / rex::frame_trace::TicksPerSecond()));",
+            "      }",
+            "    }"
+          ]
+        },
         {
           "index": 1157,
           "remove": 0,
@@ -1338,8 +2079,11 @@
             "  // a flip-model Present(0) without ALLOW_TEARING shows the newest frame at the",
             "  // next display refresh and drops older ones, so there is no tearing and no",
             "  // blocking or added queue depth. VSync off keeps tearing/VRR as before.",
+            "  // A frame rate above the display's refresh suspends vsync (graphics_system.cpp).",
             "  const std::string bbr_vsync = rex::cvar::GetFlagByName(\"vsync\");",
-            "  const bool bbr_host_vsync = bbr_vsync == \"true\" || bbr_vsync == \"1\";"
+            "  const bool bbr_host_vsync =",
+            "      (bbr_vsync == \"true\" || bbr_vsync == \"1\") && !rex::frame_pacing::VsyncSuspended();",
+            "  rex::frame_trace::Record(rex::frame_trace::Event::kPresentBegin, execute_ui_drawers ? 1 : 0);"
           ]
         },
         {
@@ -1349,6 +2093,13 @@
             "      0, DXGI_PRESENT_RESTART | ((paint_context_.swap_chain_allows_tearing && !bbr_host_vsync)",
             "                                     ? DXGI_PRESENT_ALLOW_TEARING",
             "                                     : 0));"
+          ]
+        },
+        {
+          "index": 1164,
+          "remove": 0,
+          "insert": [
+            "  rex::frame_trace::Record(rex::frame_trace::Event::kPresentEnd, uint32_t(present_result));"
           ]
         }
       ]
@@ -1573,6 +2324,260 @@
           "remove": 1,
           "insert": [
             "        std::max(viewport_info.xy_extent[0], uint32_t(1)) * float(REXCVAR_GET(point_sprite_scale_x));"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/graphics/shared_memory.cpp",
+      "rawSha256": "01085C1E24C747E6D3CD98FA11045D2B97DE6AF4C19132DB3B204919B4CCED99",
+      "patchedSha256": "04E7D95F37A299805D0659CBF9C28142B8EAA42F4A80FACF83DF3D8ED0CA93AC",
+      "edits": [
+        {
+          "index": 13,
+          "remove": 0,
+          "insert": [
+            "#include <iterator>"
+          ]
+        },
+        {
+          "index": 14,
+          "remove": 0,
+          "insert": [
+            "#include <vector>"
+          ]
+        },
+        {
+          "index": 410,
+          "remove": 2,
+          "insert": [
+            "  // BBR: most calls pass one range (every vertex/index fetch of every draw),",
+            "  // so the copy lives on the stack, and the heap is only used for long lists.",
+            "  struct MergedRanges {",
+            "    std::pair<uint32_t, uint32_t> local[8];",
+            "    std::vector<std::pair<uint32_t, uint32_t>> heap;",
+            "    std::pair<uint32_t, uint32_t>* data = local;",
+            "    size_t count = 0;",
+            "    std::pair<uint32_t, uint32_t>* begin() { return data; }",
+            "    std::pair<uint32_t, uint32_t>* end() { return data + count; }",
+            "    size_t size() const { return count; }",
+            "  } merged_ranges;",
+            "  if (count > std::size(merged_ranges.local)) {",
+            "    merged_ranges.heap.resize(count);",
+            "    merged_ranges.data = merged_ranges.heap.data();",
+            "  }"
+          ]
+        },
+        {
+          "index": 421,
+          "remove": 1,
+          "insert": [
+            "    merged_ranges.data[merged_ranges.count++] = {start, length};"
+          ]
+        },
+        {
+          "index": 423,
+          "remove": 1,
+          "insert": [
+            "  if (!merged_ranges.count) {"
+          ]
+        },
+        {
+          "index": 429,
+          "remove": 14,
+          "insert": [
+            "  if (merged_ranges.count > 1) {",
+            "    std::sort(merged_ranges.begin(), merged_ranges.end(),",
+            "              [](const std::pair<uint32_t, uint32_t>& a, const std::pair<uint32_t, uint32_t>& b) {",
+            "                return a.first < b.first;",
+            "              });",
+            "    size_t merged_write = 0;",
+            "    for (size_t i = 1; i < merged_ranges.count; ++i) {",
+            "      std::pair<uint32_t, uint32_t>& range_previous = merged_ranges.data[merged_write];",
+            "      const std::pair<uint32_t, uint32_t>& range_current = merged_ranges.data[i];",
+            "      uint64_t previous_end = uint64_t(range_previous.first) + uint64_t(range_previous.second);",
+            "      uint64_t current_start = uint64_t(range_current.first);",
+            "      if (current_start <= previous_end) {",
+            "        uint64_t current_end = current_start + uint64_t(range_current.second);",
+            "        if (current_end > previous_end) {",
+            "          range_previous.second = uint32_t(current_end - uint64_t(range_previous.first));",
+            "        }",
+            "      } else {",
+            "        merged_ranges.data[++merged_write] = range_current;"
+          ]
+        },
+        {
+          "index": 444,
+          "remove": 2,
+          "insert": []
+        },
+        {
+          "index": 447,
+          "remove": 0,
+          "insert": [
+            "    merged_ranges.count = merged_write + 1;"
+          ]
+        },
+        {
+          "index": 448,
+          "remove": 1,
+          "insert": []
+        }
+      ]
+    },
+    {
+      "file": "src/core/threading_posix.cpp",
+      "rawSha256": "EC4F345EC3EB9EC7D1D877B27267E45CAB733DF86A5D375E3443ACAE0C3BA358",
+      "patchedSha256": "A0240D4297A402623676FB139D1C7761FD15A454BA59F9CEB1DBF9F3441FC47C",
+      "edits": [
+        {
+          "index": 362,
+          "remove": 3,
+          "insert": [
+            "        // BBR: not truncated to whole milliseconds. Under 1 ms left became a",
+            "        // zero sleep, so every 1 ms alertable slice spun to its end (on the",
+            "        // Steam Deck the audio worker used most of a core).",
+            "        const std::chrono::steady_clock::duration remaining = end_time - now;",
+            "        std::this_thread::sleep_for(",
+            "            std::min<std::chrono::steady_clock::duration>(remaining, std::chrono::milliseconds(1)));"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/ui/renderdoc_api.cpp",
+      "rawSha256": "9B8F108620945D627B6B50EC9F3B85475410DEC5EABA81A63C46E6FDE9BDAA31",
+      "patchedSha256": "2E29746BF83424B7A245797620C322E30E66E040B81F0AB7079635DAA192BF6B",
+      "edits": [
+        {
+          "index": 14,
+          "remove": 0,
+          "insert": [
+            "#if REX_PLATFORM_LINUX",
+            "#include <dlfcn.h>",
+            "#endif",
+            ""
+          ]
+        },
+        {
+          "index": 25,
+          "remove": 0,
+          "insert": [
+            "#if REX_PLATFORM_LINUX",
+            "  // BBR: only when RenderDoc already injected itself. SteamOS and many distros",
+            "  // install librenderdoc.so system-wide, and loading it here switches",
+            "  // RenderDoc's Vulkan capture hooks on for the whole run.",
+            "  if (void* injected = dlopen(platform::lib_names::kRenderDoc, RTLD_NOW | RTLD_NOLOAD)) {",
+            "    dlclose(injected);",
+            "  } else {",
+            "    return nullptr;",
+            "  }",
+            "#endif"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/ui/windowed_app_context_sdl.cpp",
+      "rawSha256": "7724CCC4CA4852C228736375D35EA52003A07796757C36887D6481C207869985",
+      "patchedSha256": "B5A4D02FD02AB58B7A8FFA98D6C18E41AFF2DD40BF014E390F8B46A3BA678842",
+      "edits": [
+        {
+          "index": 14,
+          "remove": 0,
+          "insert": [
+            "#include <vector>"
+          ]
+        },
+        {
+          "index": 134,
+          "remove": 0,
+          "insert": [
+            "    case SDL_EVENT_QUIT: {",
+            "      // BBR: SDL turns SIGTERM / SIGINT (a launcher closing the game, logging",
+            "      // out, Steam's Exit Game) into SDL_EVENT_QUIT. Close each window as its",
+            "      // close button would, so the game shuts down normally instead of",
+            "      // ignoring the request.",
+            "      std::vector<SDL_WindowID> ids;",
+            "      for (const auto& entry : windows_) ids.push_back(entry.first);",
+            "      for (SDL_WindowID id : ids) {",
+            "        if (WindowSDL* window = GetWindow(id)) {",
+            "          SDL_Event close{};",
+            "          close.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;",
+            "          close.window.windowID = id;",
+            "          window->HandleWindowEvent(close);",
+            "        }",
+            "      }",
+            "      break;",
+            "    }"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/graphics/pipeline/shader/spirv_translator_fetch.cpp",
+      "rawSha256": "B4CBA3533CB7F5BDF92206493B49DED9E4E781194A23D363FFABD06EBDA77E39",
+      "patchedSha256": "20AEDF3A6C01FFF866004F49E023837369F7275211B4A8F0C20FEF5FF2B22DF9",
+      "edits": [
+        {
+          "index": 1410,
+          "remove": 0,
+          "insert": [
+            "        // BBR: the result exponent bias (exp_adjust) is in the bits 13:18 of",
+            "        // the fetch constant word 3, as the DXBC translator reads it (upstream",
+            "        // ReXGlue 71275d3, \"use fetch_constant_word_3 for the exponent bias\").",
+            "        id_vector_temp_.clear();",
+            "        id_vector_temp_.push_back(const_int_0_);",
+            "        id_vector_temp_.push_back(",
+            "            builder_->makeIntConstant(int((fetch_constant_word_0_index + 3) >> 2)));",
+            "        id_vector_temp_.push_back(",
+            "            builder_->makeIntConstant(int((fetch_constant_word_0_index + 3) & 3)));",
+            "        spv::Id fetch_constant_word_3 = builder_->createLoad(",
+            "            builder_->createAccessChain(spv::StorageClassUniform, uniform_fetch_constants_,",
+            "                                        id_vector_temp_),",
+            "            spv::NoPrecision);",
+            "        spv::Id fetch_constant_word_3_signed =",
+            "            builder_->createUnaryOp(spv::OpBitcast, type_int_, fetch_constant_word_3);",
+            ""
+          ]
+        },
+        {
+          "index": 1411,
+          "remove": 2,
+          "insert": [
+            "        // biasing, and conditionally for stacked texture filtering."
+          ]
+        },
+        {
+          "index": 2032,
+          "remove": 1,
+          "insert": [
+            "        // word 3."
+          ]
+        },
+        {
+          "index": 2035,
+          "remove": 1,
+          "insert": [
+            "            builder_->createTriOp(spv::OpBitFieldSExtract, type_int_, fetch_constant_word_3_signed,"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/core/memory_posix.cpp",
+      "rawSha256": "4CDC9C1F9F6D146D0C67B47A6AB11726350CB172FE4B95F2CF6A602EBDCF5275",
+      "patchedSha256": "F369DE6B293447C2416B9F6DA9C53B6E3695B033DA28AB5279C74410AD2658FB",
+      "edits": [
+        {
+          "index": 379,
+          "remove": 0,
+          "insert": [
+            "  // BBR: the descriptor keeps the memory alive, so drop the name now. A game",
+            "  // that ends with a hard exit (or is killed) never reaches",
+            "  // CloseFileMappingHandle, and the named file would hold its RAM in /dev/shm",
+            "  // until the next reboot.",
+            "  shm_unlink(full_path.c_str());"
           ]
         }
       ]

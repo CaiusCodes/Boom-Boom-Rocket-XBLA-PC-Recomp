@@ -1,8 +1,9 @@
 [CmdletBinding()]
-param([string]$SdkDirectory)
+param([string]$SdkDirectory,[string]$PlumeDirectory)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 if(-not $SdkDirectory){$SdkDirectory=Join-Path $root 'out/dependencies/rexglue-sdk'}
+if(-not $PlumeDirectory){$PlumeDirectory=Join-Path $root 'out/dependencies/plume'}
 $destination=Join-Path $root 'packaging/licenses'
 $licenses=[ordered]@{
  'LICENSE-Project.txt'=(Join-Path $root 'LICENSE')
@@ -30,6 +31,9 @@ $licenses=[ordered]@{
  'LICENSE-SPIRV-Headers.txt'=(Join-Path $SdkDirectory 'thirdparty/spirv-headers/LICENSE')
  'LICENSE-SPIRV-Tools.txt'=(Join-Path $SdkDirectory 'thirdparty/spirv-tools/LICENSE')
  'LICENSE-glslang.txt'=(Join-Path $SdkDirectory 'thirdparty/glslang/LICENSE.txt')
+ # Plume renderer (compiled into rexgpu-native.dll; tools/Get-Plume.ps1).
+ 'LICENSE-Plume.txt'=(Join-Path $PlumeDirectory 'LICENSE')
+ 'LICENSE-D3D12MemoryAllocator.txt'=(Join-Path $PlumeDirectory 'contrib/D3D12MemoryAllocator/LICENSE.txt')
 }
 foreach($name in $licenses.Keys){Copy-Item -LiteralPath $licenses[$name] -Destination (Join-Path $destination $name)}
 $renderdoc=Get-Content -LiteralPath (Join-Path $SdkDirectory 'thirdparty/renderdoc/renderdoc_app.h') -Raw

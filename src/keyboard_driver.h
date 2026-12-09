@@ -4,6 +4,7 @@
 #include "menu_mouse.h"
 #include <mutex>
 #include <rex/input/input_driver.h>
+#include <rex/system/interfaces/graphics.h>
 #include <rex/ui/window_listener.h>
 
 // A title-local player-one keyboard/mouse pad. InputSystem merges its state
@@ -47,6 +48,8 @@ class BbrKeyboardDriver final : public rex::input::InputDriver,
     const uint8_t right_trigger = state_.PollRightTrigger();
     if (buttons != last_buttons_ || right_trigger != last_right_trigger_) {
       ++packet_; last_buttons_ = buttons; last_right_trigger_ = right_trigger;
+      // Input latency trace (BBR_FRAME_TRACE): the game polled a new state.
+      rex::frame_trace::Record(rex::frame_trace::Event::kMark, 5, buttons);
     }
     if (out) {
       *out = {}; out->packet_number = packet_; out->gamepad.buttons = buttons;
@@ -74,6 +77,8 @@ class BbrKeyboardDriver final : public rex::input::InputDriver,
     return X_ERROR_SUCCESS;
   }
   void OnKeyDown(rex::ui::KeyEvent& e) override {
+    // Input latency trace (BBR_FRAME_TRACE): the UI thread handled a key.
+    rex::frame_trace::Record(rex::frame_trace::Event::kMark, 4, static_cast<uint16_t>(e.virtual_key()));
     // Don't turn system shortcuts such as Alt+Enter into a Start press.
     if (e.is_alt_pressed() || e.is_ctrl_pressed() || e.is_super_pressed() || e.prev_state()) return;
     // P plugs/unplugs only the isolated diagnostic pad, never player one.
@@ -92,8 +97,7 @@ class BbrKeyboardDriver final : public rex::input::InputDriver,
   }
   void OnKeyUp(rex::ui::KeyEvent& e) override { Set(TranslateKey(static_cast<uint16_t>(e.virtual_key())), false); }
   void OnMouseMove(rex::ui::MouseEvent& e) override {
-    if(!alternate_ && is_active() && attached_ && bbr::mouse_menu_active.load() &&
-       !bbr::song_select_active.load())
+    if(!alternate_ && is_active() && attached_ && bbr::mouse_menu_active.load())
       bbr::PublishMenuMouse(bbr::ToMenuPoint(float(e.x()),float(e.y()),
         float(attached_->GetActualPhysicalWidth()),float(attached_->GetActualPhysicalHeight()),bbr::visible_aspect.load(std::memory_order_relaxed)),false);
   }

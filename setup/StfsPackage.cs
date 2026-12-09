@@ -178,7 +178,21 @@ namespace Bbr.Setup {
             if(!path.StartsWith(root+"\\",StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Path leaves the install folder.");
             CheckParents(path); return path;
         }
+        [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern IntPtr GetModuleHandleW(string name);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Ansi)]
+        static extern IntPtr GetProcAddress(IntPtr module,string name);
+        // Wine / Proton (Steam Deck, Linux): every Unix mount point and symlink
+        // shows as a reparse point, so Z:\home on SteamOS (its own partition) or
+        // an SD card would block every install. Windows junctions, which this
+        // check guards against, don't exist there.
+        internal static readonly bool Wine=DetectWine();
+        static bool DetectWine() {
+            try {IntPtr ntdll=GetModuleHandleW("ntdll.dll");return ntdll!=IntPtr.Zero&&GetProcAddress(ntdll,"wine_get_version")!=IntPtr.Zero;}
+            catch(DllNotFoundException){return false;}catch(EntryPointNotFoundException){return false;}
+        }
         internal static void CheckParents(string path) {
+            if(Wine) return;
             for(string p=Path.GetFullPath(path); p!=null; p=Path.GetDirectoryName(p))
                 if((Directory.Exists(p)||File.Exists(p)) && (File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0) throw new IOException("Choose a local folder without directory links: "+p);
         }

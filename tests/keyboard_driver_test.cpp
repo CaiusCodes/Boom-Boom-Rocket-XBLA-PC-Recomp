@@ -132,6 +132,21 @@ int main() {
   Check(wheel.Next(2700)==0,"old wheel motion expires instead of scrolling later");
   wheel.Add(60,3000);Check(wheel.Next(3000)==0,"partial wheel notch waits");
   wheel.Add(60,3010);Check(wheel.Next(3010)==1,"two half notches produce one action");
+  Check(bbr::SongListTop(30,8,5,2)==2 && bbr::SongListTop(30,8,9,2)==2,
+        "hovering a visible song keeps the list where it is");
+  Check(bbr::SongListTop(30,8,1,2)==1 && bbr::SongListTop(30,8,10,2)==3,
+        "a highlight above or below the window brings the list just far enough");
+  Check(bbr::SongListTop(30,8,25,23)==22 && bbr::SongListTop(30,8,0,-1)==0,
+        "the list never scrolls past either end");
+  Check(bbr::SongListTop(5,8,4,2)==0 && bbr::SongListTop(0,8,0,3)==0,
+        "short lists never scroll");
+  for(auto [w,h] : {std::pair{1280.f,720.f},std::pair{1898.f,1070.f},std::pair{2560.f,1440.f}}) {
+    auto at=[&](float x,float y){return bbr::SongScrollZone(bbr::ToMenuPoint(x*w/1280,y*h/720,w,h));};
+    Check(at(640,90)==-1 && at(270,130)==-1 && at(640,460)==1 && at(1000,500)==1,
+          "song list scroll zones sit over the title/first row and the last row/Rating boxes at any window size");
+    Check(at(640,280)==0 && at(640,150)==0 && at(640,410)==0 && at(200,90)==0 && at(640,600)==0,
+          "the middle rows and the area outside the zones only highlight");
+  }
   bbr::PublishMenuWheel(120);bbr::ClearMenuMouse();
   Check(bbr::TakeMenuWheel()==0,"screen and focus changes discard queued wheel input");
   for(float scale : {1.f,1.25f,1.5f,2.f,3.f}) {
@@ -188,20 +203,37 @@ int main() {
     Check(bbr::ChooseGpuBackend("auto",true)=="d3d12" && bbr::ChooseGpuBackend("auto",false)=="vulkan" &&
           bbr::ChooseGpuBackend("bogus",false)=="vulkan" && bbr::ChooseGpuBackend("d3d12",false)=="d3d12" &&
           bbr::ChooseGpuBackend("vulkan",true)=="vulkan","graphics API is D3D12, Vulkan without D3D12, or forced");
+    Check(bbr::ChooseRenderer("classic","d3d12","",false).plugin=="xenos" &&
+          bbr::ChooseRenderer("bogus","d3d12","",false).plugin=="xenos" &&
+          bbr::ChooseRenderer("native","d3d12","",false).plugin=="native" &&
+          bbr::ChooseRenderer("native","vulkan","",false).plugin=="xenos" &&
+          bbr::ChooseRenderer("native","d3d12","missing",false).plugin=="xenos" &&
+          bbr::ChooseRenderer("native","d3d12","",true).plugin=="xenos" &&
+          bbr::ChooseRenderer("native","d3d12","",true).reason.size()>0,
+          "native renderer only on D3D12, when shipped, and not after a failed start");
   }
   {
     Check(bbr::NormalizeRenderScale(1)==1 && bbr::NormalizeRenderScale(2)==2 && bbr::NormalizeRenderScale(3)==3,
           "render scale keeps 1x, 2x and 3x");
     Check(bbr::NormalizeRenderScale(0)==1 && bbr::NormalizeRenderScale(7)==1 && bbr::NormalizeRenderScale(-4)==1,
           "old Auto (0) and invalid render scales become 1x");
-    const auto* scale_row=bbr::GraphicsRowFor(4);
-    const auto* upscale_row=bbr::GraphicsRowFor(5);
-    const auto* aa_row=bbr::GraphicsRowFor(6);
-    const auto* filter_row=bbr::GraphicsRowFor(7);
-    const auto* aspect_row=bbr::GraphicsRowFor(8);
-    Check(scale_row && upscale_row && aa_row && filter_row && aspect_row &&
-          !bbr::GraphicsRowFor(3) && !bbr::GraphicsRowFor(9),
-          "Settings rows 4-8 are the graphics rows; Show FPS and Reset are not");
+    const auto* limit_row=bbr::GraphicsRowFor(4);
+    const auto* scale_row=bbr::GraphicsRowFor(5);
+    const auto* upscale_row=bbr::GraphicsRowFor(6);
+    const auto* aa_row=bbr::GraphicsRowFor(7);
+    const auto* filter_row=bbr::GraphicsRowFor(8);
+    const auto* aspect_row=bbr::GraphicsRowFor(9);
+    Check(limit_row && scale_row && upscale_row && aa_row && filter_row && aspect_row &&
+          !bbr::GraphicsRowFor(3) && !bbr::GraphicsRowFor(10),
+          "Settings rows 4-9 are the graphics rows; Show FPS and Reset are not");
+    Check(std::string(limit_row->setting)=="frame_rate_limit" && limit_row->count==7 &&
+          bbr::ChoiceIndex(*limit_row,"60")==0 && bbr::ChoiceIndex(*limit_row,"90")==1 &&
+          bbr::ChoiceIndex(*limit_row,"120")==2 && bbr::ChoiceIndex(*limit_row,"180")==3 &&
+          bbr::ChoiceIndex(*limit_row,"240")==4 && bbr::ChoiceIndex(*limit_row,"-1")==5 &&
+          bbr::ChoiceIndex(*limit_row,"0")==6 && bbr::ChoiceIndex(*limit_row,"144")==0,
+          "Frame Rate offers 60/90/120/180/240, Display and Unlimited; others show 60");
+    Check(bbr::DisplayChoiceText(100)=="Display (100)" && bbr::DisplayChoiceText(0)=="Display" &&
+          bbr::DisplayChoiceText(1)=="Display","Display shows the refresh rate when it is known");
     Check(bbr::RunSetupRowY(206.f)==236.f && bbr::RunSetupRowY(0.f)==bbr::kRunSetupFallbackY &&
           bbr::RunSetupRowY(-1000.f)==bbr::kRunSetupFallbackY,"Run Setup sits one row below Help");
     Check(bbr::CheckUpdatesRowY(206.f)==266.f,"Check for Updates sits one row below Run Setup");
@@ -236,8 +268,8 @@ int main() {
       }
       first_choice_is_default &= found;
     }
-    Check(choices_fit,"every graphics row has 2-5 labelled choices");
-    Check(first_choice_is_default,"each row's first choice is its low-end default");
+    Check(choices_fit,"every graphics row has 2-7 labelled choices");
+    Check(first_choice_is_default,"each row's first choice is its default");
     {
       // Labels are appended to the language files in PcStrings.txt order from 0x11D.
       std::ifstream strings(std::string(BBR_SOURCE_DIR)+"/setup/PcStrings.txt");
@@ -259,6 +291,14 @@ int main() {
             key_for(bbr::text::kRunSetup)=="IDS_PC_RUN_SETUP" &&
             key_for(bbr::text::kCheckUpdates)=="IDS_PC_CHECK_UPDATES" &&
             key_for(bbr::text::kSelectMusic)=="IDS_PC_SELECT_MUSIC" &&
+            key_for(bbr::text::kFrameRate)=="IDS_PC_FRAME_RATE" &&
+            key_for(bbr::text::kFrameMonitor)=="IDS_PC_FRAME_MONITOR" &&
+            key_for(bbr::text::kFrameUnlimited)=="IDS_PC_FRAME_UNLIMITED" &&
+            key_for(bbr::text::kFrame60)=="IDS_PC_FRAME_60" &&
+            key_for(bbr::text::kFrame120)=="IDS_PC_FRAME_120" &&
+            key_for(bbr::text::kFrame90)=="IDS_PC_FRAME_90" &&
+            key_for(bbr::text::kFrame180)=="IDS_PC_FRAME_180" &&
+            key_for(bbr::text::kFrame240)=="IDS_PC_FRAME_240" &&
             std::find(keys.begin(),keys.end(),std::string(bbr::kGraphicsTitleKey))!=keys.end(),
             "graphics label IDs match their lines in PcStrings.txt");
     }
@@ -275,7 +315,7 @@ int main() {
     }
     Check(rows_ordered && bbr::SettingsRowY(0)>=80.f &&
           bbr::SettingsRowY(bbr::kSettingsRowCount-1)+26.f<=430.f,
-          "ten Graphics page rows stay apart and inside the 640x480 menu");
+          "eleven Graphics page rows stay apart and inside the 640x480 menu");
     bool render_default=false, effect_default=false;
     for(const auto& setting:bbr::kGraphicsDefaults) {
       render_default |= std::string(setting.name)=="bbr_render_scale" && std::string(setting.value)=="1";

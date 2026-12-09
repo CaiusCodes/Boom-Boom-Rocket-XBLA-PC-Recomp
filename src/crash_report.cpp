@@ -9,12 +9,19 @@
 // and the details go to a small text file with plain Win32 writes rather than
 // the log, whose lock the crashed thread may be holding.
 // bbr_crash_test = true (config only) crashes on purpose after start-up.
+//
+// Linux: the runtime handles SIGSEGV itself (guest memory and MMIO), so only
+// abort() is reported there, as a short text file without a dump.
 
 #include "crash_report.h"
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
 
+REXCVAR_DEFINE_BOOL(bbr_crash_test, false, "BBR/Debug",
+                    "Crash on purpose once the game is set up, to check that a crash report is written");
+
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -34,9 +41,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-REXCVAR_DEFINE_BOOL(bbr_crash_test, false, "BBR/Debug",
-                    "Crash on purpose once the game is set up, to check that a crash report is written");
 
 namespace bbr {
 namespace {
@@ -215,3 +219,102 @@ void LogStartInfo() {
   }
 }
 }  // namespace bbr
+#else  // !_WIN32
+
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <csignal>
+#include <cstdio>
+#include <ctime>
+#include <fstream>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace bbr {
+namespace {
+constexpr size_t kReportsKept = 5;
+std::string g_folder;
+std::atomic<bool> g_crashing{false};
+
+void KeepNewest(const std::filesystem::path& folder, const std::string& prefix, const std::string& ext,
+                size_t keep) {
+  std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> found;
+  std::error_code ec;
+  for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+    std::error_code entry_ec;
+    if (!it->is_regular_file(entry_ec)) continue;
+    const std::string name = it->path().filename().string();
+    if (name.size() <= prefix.size() + ext.size() || name.compare(0, prefix.size(), prefix) != 0 ||
+        name.compare(name.size() - ext.size(), ext.size(), ext) != 0)
+      continue;
+    found.push_back({it->last_write_time(entry_ec), it->path()});
+  }
+  std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+  for (size_t i = keep; i < found.size(); ++i) std::filesystem::remove(found[i].second, ec);
+}
+
+// First line of `path` that starts with `key`, without the key; empty if none.
+std::string ReadField(const char* path, const std::string& key) {
+  std::ifstream in(path);
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.compare(0, key.size(), key) == 0) {
+      std::string value = line.substr(key.size());
+      if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+        value = value.substr(1, value.size() - 2);
+      return value;
+    }
+  }
+  return {};
+}
+
+void OnAbort(int) {
+  if (g_crashing.exchange(true) || g_folder.empty()) return;
+  // Plain POSIX writes only: the crashed thread may hold the log's lock.
+  char name[96];
+  const std::time_t now = std::time(nullptr);
+  std::tm t{};
+  localtime_r(&now, &t);
+  std::snprintf(name, sizeof(name), "/crash_%04d%02d%02d_%02d%02d%02d.txt", t.tm_year + 1900,
+                t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
+  const std::string path = g_folder + name;
+  if (FILE* f = std::fopen(path.c_str(), "w")) {
+    std::fprintf(f,
+                 "Boom Boom Rocket crashed.\nThe game stopped itself (abort).\n"
+                 "Please attach this file and the newest log in this folder to a bug report.\n");
+    std::fclose(f);
+  }
+}
+}  // namespace
+
+void InstallCrashHandler(const std::filesystem::path& logs_folder) {
+  std::error_code ec;
+  std::filesystem::create_directories(logs_folder, ec);
+  g_folder = logs_folder.string();
+  KeepNewest(logs_folder, "crash_", ".txt", kReportsKept - 1);
+  std::signal(SIGABRT, OnAbort);
+}
+
+void LogStartInfo() {
+  std::string os = ReadField("/etc/os-release", "PRETTY_NAME=");
+  const std::string version = ReadField("/etc/os-release", "VERSION_ID=");
+  if (!version.empty() && os.find(version) == std::string::npos) os += " " + version;
+  std::string cpu = ReadField("/proc/cpuinfo", "model name	: ");
+  const long pages = sysconf(_SC_PHYS_PAGES), page_size = sysconf(_SC_PAGE_SIZE);
+  REXLOG_INFO("BBR: Linux, {}; CPU {} ({} logical cores); {:.1f} GB memory",
+              os.empty() ? std::string("unknown distribution") : os, cpu.empty() ? "?" : cpu,
+              std::thread::hardware_concurrency(),
+              pages > 0 && page_size > 0 ? double(pages) * double(page_size) / (1024.0 * 1024.0 * 1024.0)
+                                         : 0.0);
+  REXLOG_INFO("BBR: crash reports go to {}", g_folder);
+  if (REXCVAR_GET(bbr_crash_test)) {
+    REXLOG_WARN("BBR: bbr_crash_test is on, stopping on purpose");
+    std::abort();
+  }
+}
+}  // namespace bbr
+#endif  // _WIN32

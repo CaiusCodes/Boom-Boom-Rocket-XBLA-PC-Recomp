@@ -13,7 +13,8 @@ namespace Bbr.Launcher {
     // package), or an unpacked copy (default.xex or its folder).
     // stdout gets "progress <0.00-1.00> <text>" lines; exit 0 when the game is
     // ready to play, otherwise exit 1 with one line on stderr. Nothing is
-    // started and no window or message box is shown.
+    // started and no window or message box is shown. A wrong copy also prints
+    // "wrong-input game <reason>" on stdout for RecompLauncher.
     internal static class Prepare {
         [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int handle);
         [DllImport("kernel32.dll")] static extern bool AttachConsole(int process);
@@ -78,6 +79,12 @@ namespace Bbr.Launcher {
                 return 0;
             } catch(Exception error) {
                 string message=OneLine(error.Message);
+                // A copy that is wrong (not this game, damaged, an unsupported
+                // revision or missing files): RecompLauncher's Easy Setup reopens
+                // the game row with this reason.
+                if(message.Length>0&&(error is InvalidDataException||error is FileNotFoundException||error is EndOfStreamException)) {
+                    Console.Out.WriteLine("wrong-input game "+message);Console.Out.Flush();
+                }
                 Console.Error.WriteLine(message.Length==0?"The install did not finish.":message);Console.Error.Flush();
                 return 1;
             }

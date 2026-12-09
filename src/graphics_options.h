@@ -1,5 +1,5 @@
 #pragma once
-// Graphics rows in the game's Settings screen (PC rows 4-8) and the low-end
+// Graphics rows in the game's Settings screen (PC rows 4-9) and the low-end
 // defaults. Pure data and functions, so the mapping from a row choice to a
 // runtime setting can be tested without the runtime. The generated Settings
 // hook (patches/generated.json, recomp.2) asks for titles, choices and the
@@ -70,6 +70,19 @@ inline constexpr uint32_t kAspect32x9 = 0x184;
 inline constexpr uint32_t kRunSetup = 0x186;
 inline constexpr uint32_t kCheckUpdates = 0x187;
 inline constexpr uint32_t kSelectMusic = 0x188;  // Visualiser pause menu.
+// Frame Rate. 60/120/240 FPS and Unlimited are the old IDS_PC_FRAME_* lines
+// from the first Settings prototype (144/165 stay unused); the title, Display,
+// 90 and 180 come after the Player Name strings.
+inline constexpr uint32_t kFrameUnlimited = 0x127;
+inline constexpr uint32_t kFrame60 = 0x128;
+inline constexpr uint32_t kFrame120 = 0x129;
+inline constexpr uint32_t kFrame144 = 0x12A;
+inline constexpr uint32_t kFrame165 = 0x12B;
+inline constexpr uint32_t kFrame240 = 0x12C;
+inline constexpr uint32_t kFrameRate = 0x1DE;
+inline constexpr uint32_t kFrameMonitor = 0x1DF;  // "Display (<Hz>)", set at startup
+inline constexpr uint32_t kFrame90 = 0x1E0;
+inline constexpr uint32_t kFrame180 = 0x1E1;
 }  // namespace text
 
 struct GraphicsChoice {
@@ -81,13 +94,26 @@ struct GraphicsRow {
   const char* setting;
   uint32_t title_id;
   uint32_t count;
-  std::array<GraphicsChoice, 5> choices;
+  std::array<GraphicsChoice, 7> choices;
 };
 
-// PC rows 4-8, in Settings order. Choice 0 is the low-end default and is
-// shown for any value the row does not list.
+// PC rows 4-9, in Settings order. Choice 0 is the default and is shown for
+// any value the row does not list.
 inline constexpr uint32_t kFirstGraphicsRow = 4;
-inline constexpr std::array<GraphicsRow, 5> kGraphicsRows{{
+inline constexpr std::array<GraphicsRow, 6> kGraphicsRows{{
+    // frame_rate_limit (SDK, guest vblank clock): the game draws one frame
+    // per guest vblank, so this is its frame rate. 60 is the Xbox 360's rate
+    // and the default; -1 follows the display's refresh, 0 is unlimited. With
+    // VSync on, unlimited and rates above the display's refresh turn VSync off
+    // while chosen, so the game reaches them (SDK vsync_off_above_display).
+    {"frame_rate_limit", text::kFrameRate, 7,
+     {{{text::kFrame60, "60"},
+       {text::kFrame90, "90"},
+       {text::kFrame120, "120"},
+       {text::kFrame180, "180"},
+       {text::kFrame240, "240"},
+       {text::kFrameMonitor, "-1"},
+       {text::kFrameUnlimited, "0"}}}},
     {"bbr_render_scale", text::kRenderScale, 3,
      {{{text::k1x, "1"}, {text::k2x, "2"}, {text::k3x, "3"}}}},
     {"present_effect", text::kUpscaling, 3,
@@ -107,7 +133,12 @@ inline constexpr std::array<GraphicsRow, 5> kGraphicsRows{{
        {text::kAspect32x9, "32:9"}}}},
 }};
 
-// Row 4-8 → table entry, or nullptr.
+// Frame Rate's Display label for a refresh rate in Hz ("Display" if unknown).
+inline std::string DisplayChoiceText(uint32_t hz) {
+  return hz > 1 && hz < 1000 ? "Display (" + std::to_string(hz) + ")" : "Display";
+}
+
+// Row 4-9 → table entry, or nullptr.
 inline const GraphicsRow* GraphicsRowFor(uint32_t pc_row) {
   if (pc_row < kFirstGraphicsRow || pc_row >= kFirstGraphicsRow + kGraphicsRows.size()) {
     return nullptr;
@@ -131,15 +162,17 @@ inline uint32_t ChoiceIndex(const GraphicsRow& row, std::string_view value) {
 
 // Vertical position (640x480 menu space) of row `row` on the Graphics page
 // (Help & Options > Graphics): Display Mode, Resolution, VSync, Show FPS, the
-// five rows above, then Reset Display Settings. It uses the game's own
-// Settings spacing (116 + 30 per row), so ten rows end near y 412. These
-// numbers live here rather than in the generated patch so they can be tuned
-// after an in-game check without new patch hashes.
-inline constexpr uint32_t kSettingsRowCount = 10;
+// six rows above, then Reset Display Settings. The game's own Settings
+// spacing is 30; eleven rows use 28 (116 + 28 per row) so the last still ends
+// near y 422, above the button hints. These numbers live here rather than in
+// the generated patch so they can be tuned after an in-game check without new
+// patch hashes.
+inline constexpr uint32_t kSettingsRowCount = 11;
 inline constexpr float kSettingsFirstRowY = 116.f;
-inline constexpr float kSettingsRowSpacing = 30.f;
+inline constexpr float kSettingsRowSpacing = 30.f;  // Settings page (native step)
+inline constexpr float kGraphicsRowSpacing = 28.f;
 inline float SettingsRowY(uint32_t row) {
-  return kSettingsFirstRowY + kSettingsRowSpacing * float(std::min(row, kSettingsRowCount - 1));
+  return kSettingsFirstRowY + kGraphicsRowSpacing * float(std::min(row, kSettingsRowCount - 1));
 }
 
 // The Settings page's PC rows: Run Setup sits one row below the game's own
@@ -186,7 +219,8 @@ struct GraphicsDefault {
   const char* name;
   const char* value;
 };
-inline constexpr std::array<GraphicsDefault, 8> kGraphicsDefaults{{
+inline constexpr std::array<GraphicsDefault, 9> kGraphicsDefaults{{
+    {"frame_rate_limit", "60"},
     {"bbr_render_scale", "1"},
     {"present_effect", "bilinear"},
     {"swap_post_effect", "none"},

@@ -7,13 +7,16 @@
 // (512 big-endian floats) per call. The runtime has no system music player, so:
 //  - the game's XMPCaptureOutput wrapper (sub_8215EFA0, recomp.8) hands the
 //    callback to BBR_XmpCaptureOutput instead of the unimplemented XMP message;
-//  - X on the keyboard or a controller opens a Windows file picker while the
-//    Visualiser is on screen, and the chosen files play on the PC (Media
-//    Foundation decode, XAudio2 output, 48 kHz stereo);
+//  - X on the keyboard or a controller opens a file picker while the
+//    Visualiser is on screen, and the chosen files play on the PC at 48 kHz
+//    stereo. Windows: its file picker, Media Foundation decode, XAudio2 output.
+//    Linux: SDL's file dialog (xdg-desktop-portal, else zenity), ffmpeg or
+//    GStreamer decode (WAV also through SDL), SDL audio output;
 //  - every UI frame, BBR_VisualiserFrame (guest thread) passes the frames that
 //    have actually been heard to the callback, so the fireworks follow the song.
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,6 +40,15 @@ bool InVisualiserVisit();     // On the Visualiser or its pause menu.
 void RequestSelectMusic();
 // X pressed on the Visualiser: opens the file picker (once at a time).
 void PollSelectMusic();
+// The buttons of every pad state the game read (XamInputGetState). Linux takes
+// X from here: polling the input drivers again would use up the quick taps
+// they keep for the game.
+void NotePadButtons(uint16_t buttons);
+#if !defined(_WIN32)
+// Linux: runs a function on the UI (SDL event) thread, where SDL's file dialog
+// has to open. Set once by the app.
+void SetUiThreadRunner(std::function<void(std::function<void()>)> runner);
+#endif
 // Up to max_chunks chunks of kChunkFloats host-endian floats that have been played.
 size_t TakePlayedChunks(float* out, size_t max_chunks);
 

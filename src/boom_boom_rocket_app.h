@@ -3,8 +3,10 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <cstdint>
+#include <cstring>
 #include <cwchar>
 #include <filesystem>
 #include <fstream>
@@ -12,9 +14,18 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
 #include <windows.h>
 #include <commdlg.h>
 #include <shellapi.h>
+#else
+#include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_video.h>
+#include <spawn.h>
+#include <unistd.h>
+#endif
+
+#include "platform_util.h"
 
 #include <rex/rex_app.h>
 #include <rex/runtime.h>
@@ -30,20 +41,29 @@
 #include "aspect_ratio.h"
 #include "graphics_backend.h"
 #include "graphics_options.h"
+#include "keycap_icons.h"
 #include "title_screen_version.h"
 #include "player_name_dialog.h"
 #include "player_names.h"
 #include "user_data_location.h"
 #include "keyboard_driver.h"
+#include "visualiser_music.h"
 #include "runtime_shortcuts.h"
 #include "local_multiplayer.h"
 #include "crash_report.h"
 #include "startup_guard.h"
+#include "test_input.h"
 #include <rex/input/input_system.h>
 #include <rex/thread.h>
 
+#ifdef _WIN32
 #pragma comment(lib, "Comdlg32.lib")
 #pragma comment(lib, "Shell32.lib")
+#endif
+
+namespace bbr {
+void ApplyProcessPriority();  // src/gpu_wait.cpp (bbr_process_priority)
+}
 
 class BoomBoomRocketApp : public rex::ReXApp {
  public:
@@ -63,9 +83,41 @@ class BoomBoomRocketApp : public rex::ReXApp {
   // normally; the launcher waits for this process to exit before it imports.
   // With keep_open the game stays running and the launcher closes it only once
   // there is something to import, so cancelling returns straight to the game.
-  static void OpenLauncher(const wchar_t* arguments_prefix, const wchar_t* caption, bool keep_open = false) {
+  // ASCII arguments and caption.
+  static void OpenLauncher(const char* arguments_prefix_text, const char* caption_text, bool keep_open = false) {
     auto* app = current_instance_;
     if (!app || !app->window()) return;
+#ifndef _WIN32
+    // Linux: the release's launcher script beside resources/ handles --dlc,
+    // --setup and --updates with its own dialogs.
+    const auto launcher = bbr::ExecutablePath().parent_path().parent_path() / "Boom Boom Rocket.sh";
+    std::error_code exists_error;
+    if (!std::filesystem::is_regular_file(launcher, exists_error)) {
+      bbr::ShowMessage(caption_text, "Use the complete Linux release folder for this option.");
+      return;
+    }
+    const std::string script = launcher.string();
+    const std::string pid_argument =
+        std::string(keep_open ? "--game-pid=" : "--wait-pid=") + std::to_string(getpid());
+    char* argv[] = {const_cast<char*>(script.c_str()), const_cast<char*>(arguments_prefix_text),
+                    const_cast<char*>(pid_argument.c_str()), nullptr};
+    pid_t child = 0;
+    if (posix_spawn(&child, script.c_str(), nullptr, nullptr, argv, environ) != 0) {
+      bbr::ShowMessage(caption_text, "Could not open the launcher script.", true);
+      return;
+    }
+    REXLOG_CAT_INFO(rex::log::core(), "BBR: launcher {} started (pid {})", arguments_prefix_text, child);
+    if (!keep_open) {
+      // Normal runtime shutdown; the launcher waits for this process to exit.
+      app->app_context().CallInUIThreadDeferred([app] {
+        if (app->window()) app->window()->RequestClose();
+      });
+    }
+#else
+    const std::wstring arguments_prefix(arguments_prefix_text,
+                                        arguments_prefix_text + std::strlen(arguments_prefix_text));
+    const std::wstring caption_string(caption_text, caption_text + std::strlen(caption_text));
+    const wchar_t* caption = caption_string.c_str();
     wchar_t module[MAX_PATH]{};
     if (!GetModuleFileNameW(nullptr,module,MAX_PATH)) return;
     const auto launcher = std::filesystem::path(module).parent_path().parent_path() / L"Boom Boom Rocket.exe";
@@ -80,24 +132,29 @@ class BoomBoomRocketApp : public rex::ReXApp {
       return;
     }
     if (!keep_open) PostMessageW(hwnd,WM_CLOSE,0,0); // Normal runtime shutdown; manager waits for exit.
+#endif
   }
 
   static void OpenDlcImporter() {
     auto* app = current_instance_;
     if (!app || !app->window()) return;
     if (dlc_installed_) {
+#ifdef _WIN32
       const auto hwnd = static_cast<HWND>(app->window()->GetNativeWindowHandle());
       MessageBoxW(hwnd,L"Boom Boom Rock Pack DLC is already installed.",L"Download Content",MB_OK|MB_ICONINFORMATION);
+#else
+      bbr::ShowMessage("Download Content", "Boom Boom Rock Pack DLC is already installed.");
+#endif
       return;
     }
-    OpenLauncher(L"--dlc",L"Download Content",true);
+    OpenLauncher("--dlc","Download Content",true);
   }
 
   // Settings > Run Setup: the first-launch setup window again (re-import the
   // game package, add DLC, Extras), then Play. Saves and settings are kept.
   // No Windows confirmation box: a controller can't answer one, and Play in
   // the setup window returns straight to the game (like Download Content).
-  static void OpenSetup() { OpenLauncher(L"--setup",L"Run Setup"); }
+  static void OpenSetup() { OpenLauncher("--setup","Run Setup"); }
 
   // Settings > Check for Updates: the launcher asks GitHub for the latest
   // release in its own small window. The game keeps running and nothing is
@@ -141,10 +198,19 @@ class BoomBoomRocketApp : public rex::ReXApp {
     return true;
   }
 
-  static void OpenUpdateCheck() { OpenLauncher(L"--updates",L"Check for Updates",true); }
+  static void OpenUpdateCheck() { OpenLauncher("--updates","Check for Updates",true); }
 
   static std::unique_ptr<rex::ui::WindowedApp> Create(
       rex::ui::WindowedAppContext& ctx) {
+#ifndef _WIN32
+    // Linux: a 10 ms SDL audio buffer (480 frames at 48 kHz), like WASAPI's
+    // period on Windows. SDL's default of 1024 frames runs PipeWire at a 21 ms
+    // quantum, which puts the music you hear about 20 ms further behind the
+    // arrows. A hint, not setenv: SDL3 reads its own copy of the environment,
+    // taken before this runs. The SDL_AUDIO_DEVICE_SAMPLE_FRAMES variable
+    // still wins over a normal-priority hint.
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "480");
+#endif
     auto app = std::unique_ptr<BoomBoomRocketApp>(
         new BoomBoomRocketApp(
             ctx,
@@ -292,8 +358,9 @@ class BoomBoomRocketApp : public rex::ReXApp {
     }
   }
 
-  // Graphics page rows 4-8 (Render Scale, Upscaling, Anti-Aliasing, Texture
-  // Filter, Aspect Ratio). Guest thread. All apply at once.
+  // Graphics page rows 4-9 (Frame Rate, Render Scale, Upscaling,
+  // Anti-Aliasing, Texture Filter, Aspect Ratio). Guest thread. All apply at
+  // once.
   static void SetPcGraphicsChoice(uint32_t pc_row, uint32_t choice) {
     BoomBoomRocketApp* app = current_instance_;
     const bbr::GraphicsRow* row = bbr::GraphicsRowFor(pc_row);
@@ -309,8 +376,9 @@ class BoomBoomRocketApp : public rex::ReXApp {
       // The presenter's paint settings belong to the UI thread.
       app->app_context().CallInUIThreadDeferred([] { ReloadPresenterFromUIThread(); });
     }
-    // swap_post_effect applies through the SDK's change callback, and
-    // anisotropic_override is read for every draw.
+    // swap_post_effect applies through the SDK's change callback,
+    // anisotropic_override is read for every draw and frame_rate_limit by
+    // the guest vblank clock on its next tick.
     SavePcSettings();
   }
 
@@ -444,11 +512,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
   }
 
   void OnConfigurePaths(rex::PathConfig& paths) override {
-    wchar_t exe_path[MAX_PATH] = {};
-    GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
-
-    const auto app_directory =
-        std::filesystem::path(exe_path).parent_path();
+    const auto app_directory = bbr::ExecutablePath().parent_path();
 
     // Keep only the five most recent runtime logs. Portable installs should
     // not accumulate an unbounded collection of diagnostic files.
@@ -509,6 +573,14 @@ class BoomBoomRocketApp : public rex::ReXApp {
       } else {
         // Never start a fresh, empty save in place of a missing drive. The
         // launcher normally catches this first; this covers a direct start.
+#ifndef _WIN32
+        bbr::ShowMessage("Boom Boom Rocket",
+                         "Your save folder is not available:\n" + custom.string() +
+                             "\n\nThe game will use the default save folder (resources/userdata) "
+                             "this time. To use your save folder, close the game, reconnect its "
+                             "drive and start Boom Boom Rocket again.",
+                         true);
+#else
         const std::wstring message =
             L"Your save folder is not available:\n" + custom.wstring() +
             L"\n\nThe game will use the default save folder (resources\\userdata) "
@@ -516,6 +588,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
             L"drive and open Boom Boom Rocket.exe.";
         MessageBoxW(nullptr, message.c_str(), L"Boom Boom Rocket",
                     MB_OK | MB_ICONWARNING);
+#endif
       }
     }
 
@@ -562,7 +635,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
     const auto assets_path =
         app_directory / "assets";
 
-#if defined(BBR_LEGACY_IMPORT)
+#if defined(BBR_LEGACY_IMPORT) && defined(_WIN32)
     const auto temp_path =
         app_directory / "assets_import_tmp";
 
@@ -693,8 +766,14 @@ class BoomBoomRocketApp : public rex::ReXApp {
     // The public launcher performs validation/import. Do not invoke a second
     // runtime installer or PowerShell extractor in the single-launcher build.
     if (!std::filesystem::exists(assets_path / "default.xex")) {
+#ifdef _WIN32
       MessageBoxW(nullptr,L"Open Boom Boom Rocket.exe in the portable root and select your original package.",L"Game files required",MB_OK|MB_ICONINFORMATION);
       ExitProcess(1);
+#else
+      bbr::ShowMessage("Game files required",
+                       "Start Boom Boom Rocket.sh in the release folder and select your original package.");
+      std::exit(1);
+#endif
     }
     EnsurePcSettingStrings(assets_path);
 #endif
@@ -702,6 +781,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
         assets_path,
         paths.user_data_root);
     paths.game_data_root = assets_path;
+    bbr::button_sheet_file = assets_path / "UI" / "Data" / "ui.xpr";
   }
 
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
@@ -709,12 +789,10 @@ class BoomBoomRocketApp : public rex::ReXApp {
   }
 
   void OnConfigureFonts(ImFontAtlas* atlas) override {
-    // Use Windows' installed font, not a redistributed font asset. Baking at
-    // twice the display size gives the small label smooth proportional glyphs.
-    char windows_dir[MAX_PATH]{};
-    if (!GetWindowsDirectoryA(windows_dir, MAX_PATH)) return;
-    const auto font = std::filesystem::path(windows_dir) / "Fonts" / "segoeuib.ttf";
-    if (!std::filesystem::is_regular_file(font)) return;
+    // Use the system's installed font, not a redistributed font asset. Baking
+    // at twice the display size gives the small label smooth proportional glyphs.
+    const std::filesystem::path font = bbr::SystemBoldFont();
+    if (font.empty()) return;
     ImFontConfig config{};
     config.OversampleH = 3; config.OversampleV = 2;
     version_font_ = atlas->AddFontFromFileTTF(font.string().c_str(), 36.f, &config, atlas->GetGlyphRangesDefault());
@@ -736,6 +814,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
     }
     // The config is loaded now: label Player Name's typed-name choice.
     UpdateSavedPlayerNameText(game_data_root());
+    UpdateDisplayRefreshText(game_data_root());
     typed_player_name_ = bbr::RememberTypedName(bbr::PlayerName(0), {});
     // Disable only the runtime bind dispatcher. Native game input has its own
     // listener; keeping ImGui preserves the title label and native Show FPS.
@@ -747,6 +826,26 @@ class BoomBoomRocketApp : public rex::ReXApp {
     });
     keyboard->OnWindowAvailable(window());
     static_cast<rex::input::InputSystem*>(runtime()->input_system())->AddDriver(std::move(keyboard));
+#ifndef _WIN32
+    // Visualiser music: SDL's file dialog opens on the UI thread.
+    bbr::music::SetUiThreadRunner([this](std::function<void()> function) {
+      app_context().CallInUIThreadDeferred(std::move(function));
+    });
+#endif
+    // Test-only scripted pad presses and screenshots (src/test_input.h).
+    if (const std::string test_input = rex::cvar::GetFlagByName("bbr_test_input_file"); !test_input.empty()) {
+      auto driver = std::make_unique<bbr::test_input::Driver>(test_input, [this](const std::string& raw) {
+        std::string name;
+        for (const char c : raw) name += (std::isalnum(uint8_t(c)) || c == '-' || c == '_') ? c : '_';
+        auto* graphics = runtime() ? runtime()->graphics_system() : nullptr;
+        const auto path = bbr::ExecutablePath().parent_path() / "screenshots" / (name + ".bmp");
+        const bool saved = bbr::test_input::SaveCapture(graphics ? graphics->presenter() : nullptr, path);
+        REXLOG_CAT_INFO(rex::log::core(), "BBR test capture {}: {}", saved ? "saved" : "FAILED", path.string());
+      });
+      driver->Setup();
+      static_cast<rex::input::InputSystem*>(runtime()->input_system())->AddDriver(std::move(driver));
+      REXLOG_CAT_WARN(rex::log::core(), "BBR: test input file {}", test_input);
+    }
 #if defined(BBR_MULTIPLAYER_TEST)
     auto second_test_pad = std::make_unique<BbrKeyboardDriver>(1, true);
     second_test_pad->Setup();
@@ -765,6 +864,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
 
   void OnPreSetup(rex::RuntimeConfig& config) override {
     bbr::LogStartInfo();
+    bbr::ApplyProcessPriority();
     if (shader_cache_cleared_ >= 0) {
       REXLOG_CAT_WARN(rex::log::core(),
                       "BBR: the last start did not finish; cleared {} saved shader file(s)",
@@ -773,9 +873,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
     {
       // SDL controller mappings shipped beside the runtime (SDL_GameControllerDB).
       // The SDK's default is a bare file name, which depends on the working folder.
-      wchar_t exe_path[MAX_PATH] = {};
-      GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
-      const auto mappings = std::filesystem::path(exe_path).parent_path() / "gamecontrollerdb.txt";
+      const auto mappings = bbr::ExecutablePath().parent_path() / "gamecontrollerdb.txt";
       std::error_code error;
       // Set on every start, so a moved portable folder still finds its copy.
       if (std::filesystem::is_regular_file(mappings, error)) {
@@ -786,10 +884,44 @@ class BoomBoomRocketApp : public rex::ReXApp {
     {
       // D3D12 unless this PC has no D3D12 GPU (or bbr_gpu_backend forces one).
       // If the plugin fails here, the SDK retries "xenos" itself and reports.
+#ifdef _WIN32
       const std::string preference = rex::cvar::GetFlagByName("bbr_gpu_backend");
+#else
+      const std::string preference = "vulkan";  // The only API on Linux.
+#endif
       gpu_backend_ = std::string(bbr::ChooseGpuBackend(preference, bbr::D3D12Usable()));
       REXLOG_CAT_INFO(rex::log::core(), "BBR: graphics API {}", gpu_backend_);
+      // Plume renderer (bbr_renderer = native, the default on Windows). A start
+      // that did not finish goes back to classic and saves that choice.
+      const std::string renderer = rex::cvar::GetFlagByName("bbr_renderer");
+      const bbr::RendererChoice choice = bbr::ChooseRenderer(
+          renderer, gpu_backend_,
+          renderer == "native" ? bbr::NativeRendererProblem() : std::string_view{},
+          shader_cache_cleared_ >= 0);
+      config.gpu_plugin = std::string(choice.plugin);
+      if (!choice.reason.empty()) {
+        REXLOG_CAT_WARN(rex::log::core(), "BBR: classic renderer used: {}", choice.reason);
+        if (shader_cache_cleared_ >= 0 && rex::cvar::SetFlagByName("bbr_renderer", "classic") &&
+            !config_path().empty()) {
+          rex::cvar::SaveConfig(config_path());
+        }
+      }
+      REXLOG_CAT_INFO(rex::log::core(), "BBR: renderer {}", config.gpu_plugin);
       config.graphics = rex::system::LoadGpuPlugin(config.gpu_plugin, gpu_backend_);
+      // Classic on Direct3D 12 does the game's blending in rasterizer-ordered
+      // views (ROV) unless the config picks a path (a plugin setting, so only
+      // after the plugin is loaded): the same picture, about 20%
+      // faster at 3x on an RTX 4070 Ti, and on a Steam Deck under Proton about
+      // 10% faster with 10% less power at 2x.
+      if (config.gpu_plugin == "xenos" && gpu_backend_ == "d3d12" &&
+          !rex::cvar::HasNonDefaultValue("render_target_path_d3d12")) {
+        rex::cvar::SetFlagByName("render_target_path_d3d12", "rov");
+      }
+      if (config.gpu_plugin == "xenos" && gpu_backend_ == "d3d12") {
+        const std::string path = rex::cvar::GetFlagByName("render_target_path_d3d12");
+        REXLOG_CAT_INFO(rex::log::core(), "BBR: Classic render targets: {}",
+                        path.empty() ? std::string("auto") : path);
+      }
       ApplyVulkanVSync(GetPcVSync());  // The plugin registers the Vulkan settings.
     }
     {
@@ -830,6 +962,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
       return false;
     }
 
+#ifdef _WIN32
     // Use the same embedded artwork for Explorer, the title bar and Alt-Tab.
     const auto module = GetModuleHandleW(nullptr);
     const auto resource = FindResourceW(module, MAKEINTRESOURCEW(102), MAKEINTRESOURCEW(10));
@@ -848,6 +981,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
             SW_HIDE);
       }
     }
+#endif
 
     return true;
   }
@@ -861,6 +995,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
     if (!dlc_install_only_mode_) {
       return;
     }
+#ifdef _WIN32
 
     // DLC installer mode.
     if (pending_dlc_path_.empty()) {
@@ -914,6 +1049,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
 
     // Installer mode ends here. Do not launch the game.
     ExitProcess(0);
+#endif
   }
 
   void OnPostLaunchModule(
@@ -947,6 +1083,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
   }
 
  private:
+#ifdef _WIN32
   enum class PackageValidationResult {
     kValid,
     kCouldNotOpen,
@@ -1176,20 +1313,33 @@ class BoomBoomRocketApp : public rex::ReXApp {
       }
     }
   }
+#endif  // _WIN32 (legacy installer helpers)
 
+  // The game's language files are UTF-16LE: they are handled as char16_t text
+  // (wchar_t is 32-bit on Linux).
   // Settings > Player Name labels (setup/PcStrings.txt lines 109-193).
-  static std::wstring PlayerNameStrings() {
-    std::wstring lines =
-        L"IDS_PC_PLAYER_NAME = Player Name\r\n"
-        L"IDS_PC_NAME_TYPE = Type a Name\r\n"
-        L"IDS_PC_NAME_CUSTOM = Custom Name\r\n"
-        L"IDS_PC_NAME_SAVED = Custom Name";
+  static std::u16string PlayerNameStrings() {
+    std::u16string lines =
+        u"IDS_PC_PLAYER_NAME = Player Name\r\n"
+        u"IDS_PC_NAME_TYPE = Type a Name\r\n"
+        u"IDS_PC_NAME_CUSTOM = Custom Name\r\n"
+        u"IDS_PC_NAME_SAVED = Custom Name";
     for (size_t i = 0; i < bbr::kBuiltInPlayerNames.size(); ++i) {
       const std::string line =
           bbr::BuiltInNameStringKey(i) + " = " + std::string(bbr::kBuiltInPlayerNames[i]);
-      lines += L"\r\n" + std::wstring(line.begin(), line.end());  // ASCII only.
+      lines += u"\r\n" + std::u16string(line.begin(), line.end());  // ASCII only.
     }
     return lines;
+  }
+
+  // Graphics > Frame Rate labels (setup/PcStrings.txt lines 194-197),
+  // after the Player Name strings so no earlier ID moves. 60, 120 and 240 FPS
+  // and Unlimited reuse the IDS_PC_FRAME_* lines near the top.
+  static std::u16string FrameLimitStrings() {
+    return u"\r\nIDS_PC_FRAME_RATE = Frame Rate"
+           u"\r\nIDS_PC_FRAME_MONITOR = Display"
+           u"\r\nIDS_PC_FRAME_90 = 90 FPS"
+           u"\r\nIDS_PC_FRAME_180 = 180 FPS";
   }
 
   // The game loads its text once, at startup, so IDS_PC_NAME_SAVED is set
@@ -1198,153 +1348,177 @@ class BoomBoomRocketApp : public rex::ReXApp {
   static void UpdateSavedPlayerNameText(const std::filesystem::path& assets_path) {
     const std::string value = bbr::SavedNameText(bbr::PlayerName(0));
     launch_saved_player_name_ = value;
-    const std::wstring line = L"IDS_PC_NAME_SAVED = " + std::wstring(value.begin(), value.end());
-    for (const wchar_t* language_file :
-         {L"English.ini", L"French.ini", L"german.ini", L"Italian.ini", L"spanish.ini"}) {
+    SetLanguageLine(assets_path, u"IDS_PC_NAME_SAVED", value);
+  }
+
+  // Frame Rate's Display choice shows the main display's refresh rate, e.g.
+  // "Display (100)", read once at startup like the saved player name.
+  static void UpdateDisplayRefreshText(const std::filesystem::path& assets_path) {
+    uint32_t hz = 0;
+#ifdef _WIN32
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode)) hz = mode.dmDisplayFrequency;
+#else
+    if (const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay())) {
+      hz = uint32_t(mode->refresh_rate + 0.5f);
+    }
+#endif
+    REXLOG_CAT_INFO(rex::log::core(), "BBR: main display refresh {} Hz (Frame Rate label)", hz);
+    SetLanguageLine(assets_path, u"IDS_PC_FRAME_MONITOR", bbr::DisplayChoiceText(hz));
+  }
+
+  // Sets one string's value in every language file, keeping its ID. ASCII
+  // values only.
+  static void SetLanguageLine(const std::filesystem::path& assets_path, const std::u16string& key,
+                              const std::string& value) {
+    const std::u16string line = key + u" = " + std::u16string(value.begin(), value.end());
+    for (const char16_t* language_file :
+         {u"English.ini", u"French.ini", u"german.ini", u"Italian.ini", u"spanish.ini"}) {
       const auto ini_path = assets_path / "UI" / "Text" / language_file;
       std::ifstream input(ini_path, std::ios::binary | std::ios::ate);
       if (!input) continue;
       const auto file_size = static_cast<std::size_t>(input.tellg());
       if (file_size < 2 || (file_size % 2) != 0) continue;
       input.seekg(0);
-      std::wstring text(file_size / 2, L'\0');
+      std::u16string text(file_size / 2, u'\0');
       input.read(reinterpret_cast<char*>(text.data()), static_cast<std::streamsize>(file_size));
       input.close();
       if (text.empty() || text[0] != 0xFEFF) continue;
-      const auto start = text.find(L"\nIDS_PC_NAME_SAVED =");
-      if (start == std::wstring::npos) continue;
+      const auto start = text.find(u"\n" + key + u" =");
+      if (start == std::u16string::npos) continue;
       const auto label_start = start + 1;
-      const auto label_end = std::min(text.find_first_of(L"\r\n", label_start), text.size());
+      const auto label_end = std::min(text.find_first_of(u"\r\n", label_start), text.size());
       if (text.compare(label_start, label_end - label_start, line) == 0) continue;
       text.replace(label_start, label_end - label_start, line);
       std::ofstream output(ini_path, std::ios::binary | std::ios::trunc);
       if (output)
         output.write(reinterpret_cast<const char*>(text.data()),
-                     static_cast<std::streamsize>(text.size() * sizeof(wchar_t)));
+                     static_cast<std::streamsize>(text.size() * sizeof(char16_t)));
     }
   }
 
   static void EnsurePcSettingStrings(
       const std::filesystem::path& assets_path) {
-    const wchar_t* language_files[] = {
-        L"English.ini",
-        L"French.ini",
-        L"german.ini",
-        L"Italian.ini",
-        L"spanish.ini",
+    const char16_t* language_files[] = {
+        u"English.ini",
+        u"French.ini",
+        u"german.ini",
+        u"Italian.ini",
+        u"spanish.ini",
     };
 
-    const std::wstring pc_strings =
-        std::wstring(L"IDS_PC_DISPLAY_MODE = Display Mode\r\n"
-        L"IDS_PC_RESOLUTION = Resolution\r\n"
-        L"IDS_PC_VSYNC = VSync\r\n"
-        L"IDS_PC_FRAME_LIMIT = Show FPS\r\n"
-        L"IDS_PC_FULLSCREEN = Fullscreen\r\n"
-        L"IDS_PC_WINDOWED = Windowed\r\n"
-        L"IDS_PC_RES_720P = 1280x720\r\n"
-        L"IDS_PC_RES_1080P = 1920x1080\r\n"
-        L"IDS_PC_RES_1440P = 2560x1440\r\n"
-        L"IDS_PC_RES_2160P = 3840x2160\r\n"
-        L"IDS_PC_FRAME_UNLIMITED = Unlimited\r\n"
-        L"IDS_PC_FRAME_60 = 60 FPS\r\n"
-        L"IDS_PC_FRAME_120 = 120 FPS\r\n"
-        L"IDS_PC_FRAME_144 = 144 FPS\r\n"
-        L"IDS_PC_FRAME_165 = 165 FPS\r\n"
-        L"IDS_PC_FRAME_240 = 240 FPS\r\n"
-        L"IDS_PC_KEYBOARD_CONTROLS = Keyboard Controls\r\n"
-        L"IDS_PC_KEYS_MOVE = D-pad: W A S D or Arrow keys\r\n"
-        L"IDS_PC_KEYS_START = Start: Enter (Space in menus)\r\n"
-        L"IDS_PC_KEYS_PAUSE = Pause / Resume: Esc during gameplay\r\n"
-        L"IDS_PC_KEYS_A = A: E or Left mouse button\r\n"
-        L"IDS_PC_KEYS_B = B: B, Backspace or Right mouse button\r\n"
-        L"IDS_PC_KEYS_X = X: X key\r\n"
-        L"IDS_PC_KEYS_Y = Y: Y key\r\n"
-        L"IDS_PC_KEYS_MENU_ESC = Esc: Back in menus\r\n"
-        L"IDS_PC_KEYS_PLAYER = Keyboard controls Player 1\r\n"
-        L"IDS_PC_TIMING_CALIBRATION = Timing Calibration\r\n"
-        L"IDS_PC_TIMING_OFFSET = Timing Offset\r\n"
-        L"IDS_PC_TIMING_INFO = Adjust note judgement for your display / audio.\r\n"
-        L"IDS_PC_TIMING_LATE = Positive offset: accept later hits.\r\n"
-        L"IDS_PC_TIMING_EARLY = Negative offset: accept earlier hits.\r\n"
-        L"IDS_PC_TIMING_KEYS = Left / Right: adjust   X: reset   A: save\r\n"
-        L"IDS_PC_TIMING_NEXT_SONG = Changes apply from your next song. B cancels.\r\n"
-        L"IDS_PC_TIMING_VALUE_0 = -200 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_1 = -190 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_2 = -180 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_3 = -170 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_4 = -160 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_5 = -150 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_6 = -140 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_7 = -130 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_8 = -120 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_9 = -110 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_10 = -100 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_11 = -90 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_12 = -80 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_13 = -70 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_14 = -60 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_15 = -50 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_16 = -40 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_17 = -30 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_18 = -20 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_19 = -10 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_20 = 0 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_21 = +10 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_22 = +20 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_23 = +30 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_24 = +40 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_25 = +50 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_26 = +60 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_27 = +70 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_28 = +80 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_29 = +90 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_30 = +100 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_31 = +110 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_32 = +120 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_33 = +130 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_34 = +140 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_35 = +150 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_36 = +160 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_37 = +170 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_38 = +180 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_39 = +190 ms\r\n"
-        L"IDS_PC_TIMING_VALUE_40 = +200 ms\r\n"
-        L"IDS_PC_RESET_DISPLAY = Reset Display Settings\r\n"
-        L"IDS_PC_PLAYER_ONE_NAME = Player 1 Name\r\n"
-        L"IDS_PC_PLAYER_TWO_NAME = Player 2 Name\r\n"
-        L"IDS_PC_PRESS_A = Press A\r\n"
-        L"IDS_PC_PRESS_ANY_KEY = Press Any Key\r\n"
-        L"IDS_PC_KEYS_BONUS = Bonus Run: Space during gameplay\r\n"
-        L"IDS_PC_MANAGE_FILES = Manage Game Files\r\n"
-        L"IDS_PC_RENDER_SCALE = Render Scale\r\n"
-        L"IDS_PC_SCALE_AUTO = Auto\r\n"
-        L"IDS_PC_SCALE_1X = 1x\r\n"
-        L"IDS_PC_SCALE_2X = 2x\r\n"
-        L"IDS_PC_SCALE_3X = 3x\r\n"
-        L"IDS_PC_UPSCALING = Upscaling\r\n"
-        L"IDS_PC_BILINEAR = Bilinear\r\n"
-        L"IDS_PC_FSR = FSR 1\r\n"
-        L"IDS_PC_CAS = CAS\r\n"
-        L"IDS_PC_ANTI_ALIASING = Anti-Aliasing\r\n"
-        L"IDS_PC_FXAA = FXAA\r\n"
-        L"IDS_PC_FXAA_HIGH = FXAA High\r\n"
-        L"IDS_PC_TEXTURE_FILTER = Texture Filter\r\n"
-        L"IDS_PC_FILTER_DEFAULT = Default\r\n"
-        L"IDS_PC_SCALE_4X = 4x\r\n"
-        L"IDS_PC_SCALE_8X = 8x\r\n"
-        L"IDS_PC_SCALE_16X = 16x\r\n"
-        L"IDS_PC_ASPECT_RATIO = Aspect Ratio\r\n"
-        L"IDS_PC_ASPECT_16X9 = 16:9\r\n"
-        L"IDS_PC_ASPECT_4X3 = 4:3\r\n"
-        L"IDS_PC_ASPECT_4X3_NATIVE = 4:3 Native (Restart)\r\n"
-        L"IDS_PC_ASPECT_21X9 = 21:9\r\n"
-        L"IDS_PC_ASPECT_32X9 = 32:9\r\n"
-        L"IDS_PCGRAPH = Graphics\r\n"
-        L"IDS_PC_RUN_SETUP = Run Setup\r\n"
-        L"IDS_PC_CHECK_UPDATES = Check for Updates\r\n"
-        L"IDS_PC_SELECT_MUSIC = Select Music\r\n") + PlayerNameStrings();
+    const std::u16string pc_strings =
+        std::u16string(u"IDS_PC_DISPLAY_MODE = Display Mode\r\n"
+        u"IDS_PC_RESOLUTION = Resolution\r\n"
+        u"IDS_PC_VSYNC = VSync\r\n"
+        u"IDS_PC_FRAME_LIMIT = Show FPS\r\n"
+        u"IDS_PC_FULLSCREEN = Fullscreen\r\n"
+        u"IDS_PC_WINDOWED = Windowed\r\n"
+        u"IDS_PC_RES_720P = 1280x720\r\n"
+        u"IDS_PC_RES_1080P = 1920x1080\r\n"
+        u"IDS_PC_RES_1440P = 2560x1440\r\n"
+        u"IDS_PC_RES_2160P = 3840x2160\r\n"
+        u"IDS_PC_FRAME_UNLIMITED = Unlimited\r\n"
+        u"IDS_PC_FRAME_60 = 60 FPS\r\n"
+        u"IDS_PC_FRAME_120 = 120 FPS\r\n"
+        u"IDS_PC_FRAME_144 = 144 FPS\r\n"
+        u"IDS_PC_FRAME_165 = 165 FPS\r\n"
+        u"IDS_PC_FRAME_240 = 240 FPS\r\n"
+        u"IDS_PC_KEYBOARD_CONTROLS = Keyboard Controls\r\n"
+        u"IDS_PC_KEYS_MOVE = D-pad: W A S D or Arrow keys\r\n"
+        u"IDS_PC_KEYS_START = Start: Enter (Space in menus)\r\n"
+        u"IDS_PC_KEYS_PAUSE = Pause / Resume: Esc during gameplay\r\n"
+        u"IDS_PC_KEYS_A = A: E or Left mouse button\r\n"
+        u"IDS_PC_KEYS_B = B: B, Backspace or Right mouse button\r\n"
+        u"IDS_PC_KEYS_X = X: X key\r\n"
+        u"IDS_PC_KEYS_Y = Y: Y key\r\n"
+        u"IDS_PC_KEYS_MENU_ESC = Esc: Back in menus\r\n"
+        u"IDS_PC_KEYS_PLAYER = Keyboard controls Player 1\r\n"
+        u"IDS_PC_TIMING_CALIBRATION = Timing Calibration\r\n"
+        u"IDS_PC_TIMING_OFFSET = Timing Offset\r\n"
+        u"IDS_PC_TIMING_INFO = Adjust note judgement for your display / audio.\r\n"
+        u"IDS_PC_TIMING_LATE = Positive offset: accept later hits.\r\n"
+        u"IDS_PC_TIMING_EARLY = Negative offset: accept earlier hits.\r\n"
+        u"IDS_PC_TIMING_KEYS = Left / Right: adjust   X: reset   A: save\r\n"
+        u"IDS_PC_TIMING_NEXT_SONG = Changes apply from your next song. B cancels.\r\n"
+        u"IDS_PC_TIMING_VALUE_0 = -200 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_1 = -190 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_2 = -180 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_3 = -170 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_4 = -160 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_5 = -150 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_6 = -140 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_7 = -130 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_8 = -120 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_9 = -110 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_10 = -100 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_11 = -90 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_12 = -80 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_13 = -70 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_14 = -60 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_15 = -50 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_16 = -40 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_17 = -30 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_18 = -20 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_19 = -10 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_20 = 0 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_21 = +10 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_22 = +20 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_23 = +30 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_24 = +40 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_25 = +50 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_26 = +60 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_27 = +70 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_28 = +80 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_29 = +90 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_30 = +100 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_31 = +110 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_32 = +120 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_33 = +130 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_34 = +140 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_35 = +150 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_36 = +160 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_37 = +170 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_38 = +180 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_39 = +190 ms\r\n"
+        u"IDS_PC_TIMING_VALUE_40 = +200 ms\r\n"
+        u"IDS_PC_RESET_DISPLAY = Reset Display Settings\r\n"
+        u"IDS_PC_PLAYER_ONE_NAME = Player 1 Name\r\n"
+        u"IDS_PC_PLAYER_TWO_NAME = Player 2 Name\r\n"
+        u"IDS_PC_PRESS_A = Press A\r\n"
+        u"IDS_PC_PRESS_ANY_KEY = Press Any Key\r\n"
+        u"IDS_PC_KEYS_BONUS = Bonus Run: Space during gameplay\r\n"
+        u"IDS_PC_MANAGE_FILES = Manage Game Files\r\n"
+        u"IDS_PC_RENDER_SCALE = Render Scale\r\n"
+        u"IDS_PC_SCALE_AUTO = Auto\r\n"
+        u"IDS_PC_SCALE_1X = 1x\r\n"
+        u"IDS_PC_SCALE_2X = 2x\r\n"
+        u"IDS_PC_SCALE_3X = 3x\r\n"
+        u"IDS_PC_UPSCALING = Upscaling\r\n"
+        u"IDS_PC_BILINEAR = Bilinear\r\n"
+        u"IDS_PC_FSR = FSR 1\r\n"
+        u"IDS_PC_CAS = CAS\r\n"
+        u"IDS_PC_ANTI_ALIASING = Anti-Aliasing\r\n"
+        u"IDS_PC_FXAA = FXAA\r\n"
+        u"IDS_PC_FXAA_HIGH = FXAA High\r\n"
+        u"IDS_PC_TEXTURE_FILTER = Texture Filter\r\n"
+        u"IDS_PC_FILTER_DEFAULT = Default\r\n"
+        u"IDS_PC_SCALE_4X = 4x\r\n"
+        u"IDS_PC_SCALE_8X = 8x\r\n"
+        u"IDS_PC_SCALE_16X = 16x\r\n"
+        u"IDS_PC_ASPECT_RATIO = Aspect Ratio\r\n"
+        u"IDS_PC_ASPECT_16X9 = 16:9\r\n"
+        u"IDS_PC_ASPECT_4X3 = 4:3\r\n"
+        u"IDS_PC_ASPECT_4X3_NATIVE = 4:3 Native (Restart)\r\n"
+        u"IDS_PC_ASPECT_21X9 = 21:9\r\n"
+        u"IDS_PC_ASPECT_32X9 = 32:9\r\n"
+        u"IDS_PCGRAPH = Graphics\r\n"
+        u"IDS_PC_RUN_SETUP = Run Setup\r\n"
+        u"IDS_PC_CHECK_UPDATES = Check for Updates\r\n"
+        u"IDS_PC_SELECT_MUSIC = Select Music\r\n") + PlayerNameStrings() + FrameLimitStrings();
 
-    for (const wchar_t* language_file : language_files) {
+    for (const char16_t* language_file : language_files) {
       const auto ini_path =
           assets_path / "UI" / "Text" / language_file;
 
@@ -1359,14 +1533,14 @@ class BoomBoomRocketApp : public rex::ReXApp {
       const auto file_size =
           static_cast<std::size_t>(input.tellg());
 
-      if (file_size < sizeof(wchar_t) ||
-          ((file_size - sizeof(wchar_t)) % sizeof(wchar_t)) != 0) {
+      if (file_size < sizeof(char16_t) ||
+          ((file_size - sizeof(char16_t)) % sizeof(char16_t)) != 0) {
         continue;
       }
 
       input.seekg(0);
 
-      wchar_t bom = 0;
+      char16_t bom = 0;
       input.read(
           reinterpret_cast<char*>(&bom),
           sizeof(bom));
@@ -1375,64 +1549,75 @@ class BoomBoomRocketApp : public rex::ReXApp {
         continue;
       }
 
-      std::wstring text(
-          (file_size - sizeof(wchar_t)) / sizeof(wchar_t),
-          L'\0');
+      std::u16string text(
+          (file_size - sizeof(char16_t)) / sizeof(char16_t),
+          u'\0');
 
       input.read(
           reinterpret_cast<char*>(text.data()),
           static_cast<std::streamsize>(
-              text.size() * sizeof(wchar_t)));
+              text.size() * sizeof(char16_t)));
       input.close();
 
       // Upgrade older portable installations without duplicating or shifting
       // their existing string IDs. Append new IDs in the authored order only.
       bool changed = false;
       for (size_t start=0; start<pc_strings.size();) {
-        const auto end = pc_strings.find(L"\r\n", start);
-        const auto line = pc_strings.substr(start, end == std::wstring::npos
-            ? std::wstring::npos : end-start);
-        const auto separator = line.find(L" =");
-        if (separator != std::wstring::npos &&
-            text.find(line.substr(0,separator)+L" =") == std::wstring::npos) {
-          if (!text.empty() && text.back()!=L'\n') text+=L"\r\n";
-          text += line+L"\r\n";
+        const auto end = pc_strings.find(u"\r\n", start);
+        const auto line = pc_strings.substr(start, end == std::u16string::npos
+            ? std::u16string::npos : end-start);
+        const auto separator = line.find(u" =");
+        if (separator != std::u16string::npos &&
+            text.find(line.substr(0,separator)+u" =") == std::u16string::npos) {
+          if (!text.empty() && text.back()!=u'\n') text+=u"\r\n";
+          text += line+u"\r\n";
           changed = true;
-        } else if (line.starts_with(L"IDS_PC_KEYS_MOVE =") ||
-                   line.starts_with(L"IDS_PC_KEYS_START =") ||
-                   line.starts_with(L"IDS_PC_ASPECT_21X9 =") ||
-                   line.starts_with(L"IDS_PC_ASPECT_32X9 =")) {
+        } else if (line.starts_with(u"IDS_PC_KEYS_MOVE =") ||
+                   line.starts_with(u"IDS_PC_KEYS_START =") ||
+                   line.starts_with(u"IDS_PC_ASPECT_21X9 =") ||
+                   line.starts_with(u"IDS_PC_ASPECT_32X9 =")) {
           // Existing installations need revised keyboard help and the live
           // 21:9/32:9 labels (once "(Restart)") too. Replace only the value in
           // place, preserving every numeric string-table ID.
-          const auto label_start = text.find(line.substr(0,separator)+L" =");
-          const auto label_end = text.find_first_of(L"\r\n",label_start);
-          const auto length = (label_end == std::wstring::npos ? text.size() : label_end)-label_start;
+          const auto label_start = text.find(line.substr(0,separator)+u" =");
+          const auto label_end = text.find_first_of(u"\r\n",label_start);
+          const auto length = (label_end == std::u16string::npos ? text.size() : label_end)-label_start;
           if (text.compare(label_start,length,line)!=0) {
             text.replace(label_start,length,line);
             changed = true;
           }
         }
-        if (end == std::wstring::npos) break;
+        if (end == std::u16string::npos) break;
         start = end+2;
       }
       // Visualiser: the Xbox music library becomes music files on the PC, picked
       // with X (keyboard or controller). Whole English lines only, so the string
       // IDs and other languages are untouched.
-      static constexpr std::pair<std::wstring_view, std::wstring_view> kVisualiserText[] = {
-          {L"IDS_VISUALISER_INFO = Play music from your Xbox 360 hard-drive and enjoy a synchronised fireworks display",
-           L"IDS_VISUALISER_INFO = Play music files from your PC and enjoy a synchronised fireworks display"},
-          {L"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Press the ~~{J}~~ button to select music tracks to play to a spectacular firework show.",
-           L"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Choose Select Music here or in the pause menu to play music files from your PC to a spectacular firework show."},
+      static constexpr std::pair<std::u16string_view, std::u16string_view> kVisualiserText[] = {
+          {u"IDS_VISUALISER_INFO = Play music from your Xbox 360 hard-drive and enjoy a synchronised fireworks display",
+           u"IDS_VISUALISER_INFO = Play music files from your PC and enjoy a synchronised fireworks display"},
+          {u"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Press the ~~{J}~~ button to select music tracks to play to a spectacular firework show.",
+           u"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Choose Select Music here or in the pause menu to play music files from your PC to a spectacular firework show."},
           // Wording from an earlier test build of this change.
-          {L"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Press X on your keyboard or controller to choose music files from your PC for a spectacular firework show.",
-           L"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Choose Select Music here or in the pause menu to play music files from your PC to a spectacular firework show."},
-          {L"IDS_CHOOSE_J_TRACK = ~~{J}~~ Select music", L"IDS_CHOOSE_J_TRACK = ~~{X}~~ Select music"},
+          {u"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Press X on your keyboard or controller to choose music files from your PC for a spectacular firework show.",
+           u"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Choose Select Music here or in the pause menu to play music files from your PC to a spectacular firework show."},
+          {u"IDS_CHOOSE_J_TRACK = ~~{J}~~ Select music", u"IDS_CHOOSE_J_TRACK = ~~{X}~~ Select music"},
+#ifndef _WIN32
+          // Linux test builds before own music played there said it was
+          // Windows-only: back to the PC wording.
+          {u"IDS_VISUALISER_INFO = Watch the city at night. Your own music with fireworks is in the Windows version only, for now",
+           u"IDS_VISUALISER_INFO = Play music files from your PC and enjoy a synchronised fireworks display"},
+          {u"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Playing your own music files to a firework show is only in the Windows version for now.",
+           u"IDS_VISUALISER_INFO = Welcome to the Boom Boom Rocket Visualiser.  Choose Select Music here or in the pause menu to play music files from your PC to a spectacular firework show."},
+          {u"IDS_VISUALIZER_INFO = Sit back and relax over the city at night. Your own music is Windows-only for now.",
+           u"IDS_VISUALIZER_INFO = Sit back and relax with a firework display set to your own music."},
+          {u"IDS_CHOOSE_J_TRACK = ", u"IDS_CHOOSE_J_TRACK = ~~{X}~~ Select music"},
+#endif
       };
       for (const auto& [from, to] : kVisualiserText) {
-        for (size_t at = text.find(from); at != std::wstring::npos; at = text.find(from, at + to.size())) {
+        for (size_t at = text.find(from); at != std::u16string::npos; at = text.find(from, at + to.size())) {
           const size_t end = at + from.size();
-          if (end < text.size() && text[end] != L'\r' && text[end] != L'\n') continue;  // Whole line.
+          if (end < text.size() && text[end] != u'\r' && text[end] != u'\n') continue;  // Whole line.
           text.replace(at, from.size(), to);
           changed = true;
         }
@@ -1453,10 +1638,11 @@ class BoomBoomRocketApp : public rex::ReXApp {
       output.write(
           reinterpret_cast<const char*>(text.data()),
           static_cast<std::streamsize>(
-              text.size() * sizeof(wchar_t)));
+              text.size() * sizeof(char16_t)));
     }
   }
 
+#ifdef _WIN32
   static bool InstallBaseGame(
       const std::filesystem::path& app_directory,
       const std::filesystem::path& assets_path,
@@ -1644,6 +1830,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
 
     return true;
   }
+#endif  // _WIN32
 
   void UpdateMainMenuText(
       const std::filesystem::path& assets_path,
@@ -1696,14 +1883,14 @@ class BoomBoomRocketApp : public rex::ReXApp {
     const auto file_size =
         static_cast<std::size_t>(input.tellg());
 
-    if (file_size < sizeof(wchar_t) ||
-        ((file_size - sizeof(wchar_t)) % sizeof(wchar_t)) != 0) {
+    if (file_size < sizeof(char16_t) ||
+        ((file_size - sizeof(char16_t)) % sizeof(char16_t)) != 0) {
       return;
     }
 
     input.seekg(0);
 
-    wchar_t bom = 0;
+    char16_t bom = 0;
     input.read(
         reinterpret_cast<char*>(&bom),
         sizeof(bom));
@@ -1712,37 +1899,37 @@ class BoomBoomRocketApp : public rex::ReXApp {
       return;
     }
 
-    std::wstring text(
-        (file_size - sizeof(wchar_t)) / sizeof(wchar_t),
-        L'\0');
+    std::u16string text(
+        (file_size - sizeof(char16_t)) / sizeof(char16_t),
+        u'\0');
 
     input.read(
         reinterpret_cast<char*>(text.data()),
         static_cast<std::streamsize>(
-            text.size() * sizeof(wchar_t)));
+            text.size() * sizeof(char16_t)));
 
     input.close();
 
-    const std::wstring key =
-        L"IDS_DOWNLOADABLE_CONTENT_INFO = ";
+    const std::u16string key =
+        u"IDS_DOWNLOADABLE_CONTENT_INFO = ";
 
     const auto start = text.find(key);
 
-    if (start == std::wstring::npos) {
+    if (start == std::u16string::npos) {
       return;
     }
 
     auto end_of_line =
-        text.find_first_of(L"\r\n", start);
+        text.find_first_of(u"\r\n", start);
 
-    if (end_of_line == std::wstring::npos) {
+    if (end_of_line == std::u16string::npos) {
       end_of_line = text.size();
     }
 
-    const std::wstring message =
+    const std::u16string message =
         dlc_installed
-            ? L"Boom Boom Rock Pack DLC is already installed."
-            : L"Select to install your Boom Boom Rock Pack DLC.";
+            ? u"Boom Boom Rock Pack DLC is already installed."
+            : u"Select to install your Boom Boom Rock Pack DLC.";
 
     text.replace(
         start,
@@ -1751,29 +1938,29 @@ class BoomBoomRocketApp : public rex::ReXApp {
 
     // Replace values in place so the game's string table IDs remain unchanged.
     const auto replace_menu_label = [&text](
-        const std::wstring& label_key,
-        const std::wstring& value) {
+        const std::u16string& label_key,
+        const std::u16string& value) {
       const auto label_start = text.find(label_key);
-      if (label_start == std::wstring::npos) {
+      if (label_start == std::u16string::npos) {
         return;
       }
-      const auto label_end = text.find_first_of(L"\r\n", label_start);
+      const auto label_end = text.find_first_of(u"\r\n", label_start);
       text.replace(
           label_start,
-          (label_end == std::wstring::npos ? text.size() : label_end) - label_start,
+          (label_end == std::u16string::npos ? text.size() : label_end) - label_start,
           label_key + value);
     };
-    replace_menu_label(L"IDS_RETURN_TO_ARCADE = ", L"Exit Game");
-    replace_menu_label(L"IDS_DOWNLOADABLE_CONTENT = ", L"Download Content");
-    replace_menu_label(L"IDS_CONTROLS = ", L"Gamepad Controls");
-    replace_menu_label(L"IDS_MULTI_PLAYER_INFO = ", L"Battle against a friend locally. Connect two controllers.");
-    replace_menu_label(L"IDS_NOT_ENOUGH_USERS = ",
-        L"Local multiplayer requires two controllers. Connect both controllers, then restart Boom Boom Rocket if Player 2 is not detected.");
-    replace_menu_label(L"IDS_PROFILES_CHANGED = ",
-        L"A controller was disconnected. Reconnect both controllers, then press Start to reload the local profiles.");
+    replace_menu_label(u"IDS_RETURN_TO_ARCADE = ", u"Exit Game");
+    replace_menu_label(u"IDS_DOWNLOADABLE_CONTENT = ", u"Download Content");
+    replace_menu_label(u"IDS_CONTROLS = ", u"Gamepad Controls");
+    replace_menu_label(u"IDS_MULTI_PLAYER_INFO = ", u"Battle against a friend locally. Connect two controllers.");
+    replace_menu_label(u"IDS_NOT_ENOUGH_USERS = ",
+        u"Local multiplayer requires two controllers. Connect both controllers, then restart Boom Boom Rocket if Player 2 is not detected.");
+    replace_menu_label(u"IDS_PROFILES_CHANGED = ",
+        u"A controller was disconnected. Reconnect both controllers, then press Start to reload the local profiles.");
     replace_menu_label(
-        L"IDS_RETURN_TO_ARCADE_INFO = ",
-        L"Quit Boom Boom Rocket and return to desktop.");
+        u"IDS_RETURN_TO_ARCADE_INFO = ",
+        u"Quit Boom Boom Rocket and return to desktop.");
 
     std::ofstream output(
         ini_path,
@@ -1792,7 +1979,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
     output.write(
         reinterpret_cast<const char*>(text.data()),
         static_cast<std::streamsize>(
-            text.size() * sizeof(wchar_t)));
+            text.size() * sizeof(char16_t)));
   }
   bool install_base_mode_ = false;
   std::unique_ptr<BbrTitleVersion> title_version_;

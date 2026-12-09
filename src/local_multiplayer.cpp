@@ -1,9 +1,12 @@
 #include "local_multiplayer.h"
 #include "player_names.h"
+#include "visualiser_music.h"
 #include <rex/ppc.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xam/user_profile.h>
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <algorithm>
 #include <atomic>
 #include <cstring>
@@ -15,6 +18,7 @@ REXCVAR_DEFINE_STRING(bbr_player_one_name,"User","BBR/Players","Player one displ
 REXCVAR_DEFINE_STRING(bbr_player_two_name,"User 2","BBR/Players","Player two display name");
 
 // Guest API buffers use Xbox big endian words; do not apply host byte order.
+#define REX_LOAD_U16(address) static_cast<uint16_t>(*reinterpret_cast<rex::be<uint16_t>*>(base + (address)))
 #define REX_LOAD_U32(address) static_cast<uint32_t>(*reinterpret_cast<rex::be<uint32_t>*>(base + (address)))
 #define REX_STORE_U32(address, value) (*reinterpret_cast<rex::be<uint32_t>*>(base + (address)) = (value))
 #define REX_STORE_U64(address, value) (*reinterpret_cast<rex::be<uint64_t>*>(base + (address)) = (value))
@@ -86,10 +90,14 @@ REX_EXTERN(BBR_XamUserGetSigninState) {
 }
 
 REX_EXTERN(BBR_XamInputGetState) {
+  // XamInputGetState(user, flags, state): the buttons are at state + 4.
+  const uint32_t state = ctx.r5.u32;
   // The title caches profiles after loading. Detect hot-plug changes during
   // normal pad polling rather than waiting for a future sign-in API request.
   __imp__XamInputGetState(ctx, base);
   PollSignin();
+  // The Visualiser's Select music key (X) as the game saw it.
+  if (ctx.r3.u32 == 0 && state) bbr::music::NotePadButtons(REX_LOAD_U16(state + 4));
 }
 
 REX_EXTERN(BBR_XamUserGetName) {
@@ -206,9 +214,16 @@ REX_EXTERN(BBR_XamUserWriteProfileSettings) {
         file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size()); file.flush();
         if (!file) { Complete(ctx, overlapped, 5); return; }
       }
+#ifdef _WIN32
       if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         Complete(ctx, overlapped, 5); return;
       }
+#else
+      // rename() replaces the old file atomically on POSIX file systems.
+      std::error_code rename_error;
+      std::filesystem::rename(temporary, path, rename_error);
+      if (rename_error) { Complete(ctx, overlapped, 5); return; }
+#endif
     }
     Complete(ctx, overlapped, 0);
   } catch (const std::exception&) { Complete(ctx, overlapped, 5); }

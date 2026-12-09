@@ -8,8 +8,8 @@ using Bbr.Setup;
 [assembly: AssemblyTitle("Boom Boom Rocket")]
 [assembly: AssemblyDescription("Portable Boom Boom Rocket launcher and game-file importer")]
 [assembly: AssemblyProduct("Boom Boom Rocket")]
-[assembly: AssemblyVersion("0.9.0.1")]
-[assembly: AssemblyFileVersion("0.9.0.1")]
+[assembly: AssemblyVersion("0.9.2.0")]
+[assembly: AssemblyFileVersion("0.9.2.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace Bbr.Launcher {

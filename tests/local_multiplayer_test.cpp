@@ -17,6 +17,8 @@ ORIGINAL(XamUserWriteProfileSettings)
 ORIGINAL(XamUserCheckPrivilege)
 ORIGINAL(XamShowSigninUI)
 ORIGINAL(XamInputGetState)
+// The Visualiser's pad tap hook (src/visualiser_music.cpp is not part of this test).
+namespace bbr::music { void NotePadButtons(uint16_t) {} }
 static void Check(bool good, const char* label) {
   if (!good) throw std::runtime_error(label);
   std::cout << "PASS: " << label << '\n';

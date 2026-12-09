@@ -61,6 +61,8 @@ set(BOOMBOOMROCKET_SOURCES
     src/visualiser_music.cpp
     src/song_clock.cpp
     src/frame_step.cpp
+    src/gpu_wait.cpp
+    src/judge_span.cpp
     src/intro_skip.cpp
     src/widescreen.cpp
     src/crash_report.cpp
@@ -94,8 +96,28 @@ else()
     add_executable(boom_boom_rocket ${BOOMBOOMROCKET_SOURCES})
 endif()
 
-rexglue_setup_target(boom_boom_rocket GPU_PLUGINS xenos)
+# Experimental native renderer plugin (Settings > Graphics > Renderer). Off by
+# default; Classic (xenos) is always built and is the default renderer.
+option(BBR_NATIVE_RENDERER "Build the experimental native (Plume) renderer plugin" OFF)
+set(BBR_GPU_PLUGINS xenos)
+if(BBR_NATIVE_RENDERER)
+    include(cmake/rexgpu_native.cmake)
+    if(TARGET rexgpu-native)
+        list(APPEND BBR_GPU_PLUGINS native)
+    endif()
+endif()
+
+rexglue_setup_target(boom_boom_rocket GPU_PLUGINS ${BBR_GPU_PLUGINS})
 bbr_apply_host_isa(boom_boom_rocket)
+if(UNIX AND NOT APPLE)
+    # The SDK gives the game a $ORIGIN search path but stages the runtime
+    # library beside it only on Windows; do the same here so the build folder
+    # runs as is (tools/make_linux_release.sh packs from it).
+    add_custom_command(TARGET boom_boom_rocket POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:rex::runtime> $<TARGET_FILE_DIR:boom_boom_rocket>
+        VERBATIM)
+endif()
 
 # Explicit diagnostic target; never included in a portable payload.
 add_executable(bbr_input_tests EXCLUDE_FROM_ALL tests/keyboard_driver_test.cpp src/visualiser_music.cpp)
@@ -104,6 +126,8 @@ target_link_libraries(bbr_input_tests PRIVATE rex::runtime)
 target_compile_definitions(bbr_input_tests PRIVATE BBR_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_executable(bbr_profile_tests EXCLUDE_FROM_ALL tests/profile_welcome_test.cpp)
 target_include_directories(bbr_profile_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+add_executable(bbr_keycap_tests EXCLUDE_FROM_ALL tests/keycap_icons_test.cpp)
+target_include_directories(bbr_keycap_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 add_executable(bbr_timing_tests EXCLUDE_FROM_ALL tests/timing_calibration_test.cpp)
 target_include_directories(bbr_timing_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 add_executable(bbr_user_data_tests EXCLUDE_FROM_ALL tests/user_data_location_test.cpp)

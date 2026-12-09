@@ -74,6 +74,32 @@ struct SongWheel {
     return direction;
   }
 };
+// The first row a song list shows (its scroll position), as close to `want` as
+// the list allows: the highlighted row `selected` stays on screen and the list
+// never scrolls past either end. `visible` is how many whole rows fit.
+inline int SongListTop(int count,int visible,int selected,int want) {
+  if(count<=0 || visible<=0) return 0;
+  selected=std::clamp(selected,0,count-1);
+  const int lowest=std::max(0,selected-visible+1);
+  const int highest=std::min(selected,std::max(0,count-visible));
+  return std::clamp(want,lowest,highest);
+}
+// Choose Song's scroll zones: the pointer resting over the title and the first
+// row scrolls the list up, over the lower half of the last whole row down to
+// the Rating boxes scrolls it down; the rows between only highlight. Given in
+// 1280x720 picture pixels (up x 260-1025, y 45-140; down x 260-1010,
+// y 415-505), converted to menu units: x = px / 1.5 - 320 / 3, y = py / 1.5.
+struct MenuZone { float left,top,right,bottom; };
+constexpr MenuZone MenuZoneFrom720p(float left,float top,float right,float bottom) {
+  return {left/1.5f-320.f/3.f,top/1.5f,right/1.5f-320.f/3.f,bottom/1.5f};
+}
+inline int SongScrollZone(MenuPoint p) {
+  constexpr MenuZone up=MenuZoneFrom720p(260,45,1025,140);
+  constexpr MenuZone down=MenuZoneFrom720p(260,415,1010,505);
+  if(!p.valid) return 0;
+  auto in=[&](const MenuZone& z){return p.x>=z.left && p.x<z.right && p.y>=z.top && p.y<z.bottom;};
+  return in(up)?-1:in(down)?1:0;
+}
 inline void PublishMenuMouse(MenuPoint point,bool click) {
   std::lock_guard lock(menu_mouse_mutex);
   menu_mouse_event={point,true,click || menu_mouse_event.click};

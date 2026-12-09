@@ -1,4 +1,4 @@
-BOOM BOOM ROCKET XBLA PC RECOMP - v0.9a
+BOOM BOOM ROCKET XBLA PC RECOMP - v0.9.2
 =======================================
 
 You need your own legally obtained original Boom Boom Rocket XBLA package.
@@ -30,6 +30,15 @@ GRAPHICS
 The game starts with settings for low-end PCs: a 1280x720 window, 1x render
 scale and no extra effects. Raise them in Help & Options > Graphics, which
 also has Display Mode, Resolution, VSync and Show FPS:
+  Frame Rate      60 (default, the Xbox 360's rate), 90, 120, 180 or 240
+                  FPS, Display (one frame per refresh of your display,
+                  shown as e.g. Display (144)) or Unlimited. Songs play
+                  at the same speed and hits are judged the same at any
+                  rate. A rate your PC can always reach plays more
+                  smoothly than a higher, uneven one. VSync On stops
+                  tearing up to your display's refresh rate; for
+                  Unlimited or a rate above it, VSync switches itself off
+                  so the game can reach that rate (it may tear).
   Render Scale    1x, 2x or 3x the original 1280x720, or Auto (follow
                   Resolution). Higher is much sharper and much heavier.
   Upscaling       Bilinear, FSR 1 (AMD upscale and sharpen) or CAS (AMD
@@ -39,6 +48,17 @@ also has Display Mode, Resolution, VSync and Show FPS:
   Aspect Ratio    16:9, 4:3, 21:9 or 32:9 (see below).
 Every change applies immediately. Reset Display Settings restores all of
 these defaults. No keyboard shortcut opens a menu.
+
+RENDERER
+--------
+With Direct3D 12 the game draws with Plume, a renderer that draws the game's
+frames directly instead of emulating the Xbox 360's GPU. It needs much less
+of your GPU, above all at Render Scale 2x and 3x. Classic (the Xbox 360 GPU
+emulation) is used with Vulkan and under Proton/Wine (whose own shader
+compiler cannot build Plume's shaders), and the game switches to it by itself,
+and keeps it, if a start with Plume does not finish. To choose it yourself, set
+this in resources/boom_boom_rocket.toml:
+  bbr_renderer = "classic"     ("native", Plume, is the default)
 
 ASPECT RATIO
 ------------
@@ -93,7 +113,8 @@ be your game package, a folder holding it, or an unpacked copy (default.xex or
 the folder it is in). --fullscreen or --windowed starts the game in that mode.
 "Boom Boom Rocket.exe" --prepare --game <path> checks and imports the game with
 no window (used by RecompLauncher). It prints "progress 0.50 Text" lines and
-exits 0 when the game is ready, or 1 with the reason.
+exits 0 when the game is ready, or 1 with the reason ("wrong-input game
+<reason>" when the copy is not one it can use).
 
 Extract future updates over the same folder: resources/defaults.toml does not
 replace your resources/boom_boom_rocket.toml settings. Native code updates reuse
@@ -112,6 +133,10 @@ One tested original executable revision is supported; renamed/repacked container
 are accepted if their executable matches. Unsupported revisions are rejected.
 Local multiplayer needs two Xbox-compatible controllers and remains experimental.
 Xbox Live, system achievement UI, Marketplace and online leaderboards are absent.
+Steam Deck / Linux: this Windows build also runs under Proton (tested with
+Proton 10.0 on a Steam Deck: Direct3D 12 through vkd3d-proton, Classic
+renderer, 60 FPS). The
+native Linux build needs less CPU there and no Proton.
 
 CONTROLS
 --------

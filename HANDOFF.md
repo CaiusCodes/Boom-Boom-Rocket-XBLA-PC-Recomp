@@ -116,7 +116,7 @@ imported patches need upgrading. Existing label IDs must remain stable.
 | `setup/README.txt` | Current end-user README copied into portable builds |
 | `tools/` | SDK fetch/build, extraction, regeneration, patching, packaging and tests |
 | `patches/generated.json` | Hash-guarded changes to five of 16 generated files |
-| `patches/sdk.json` | Hash-guarded changes to 30 files of pinned upstream SDK |
+| `patches/sdk.json` | Hash-guarded changes to 31 files of pinned upstream SDK |
 | `generated/rexglue.cmake` | Required tracked build glue; despite its header, contains the project's regeneration target |
 | `generated/default/` | Ignored, reproducible translated game source; never commit |
 | `packaging/` | Runtime defaults, licence bundle, dependency-source instructions and prepared release notes |
@@ -505,9 +505,10 @@ name. On that page the four native rows are moved off screen (y -1000) and
 created only there. The page title swaps the script's `IDS_OPTIONS` constant
 for the same-length `IDS_PCGRAPH` while it loads (`BBR_PatchUiScriptChunk`;
 the log line "Graphics page title key replaced N time(s)" should show 1 or
-more). Rows: Display Mode, Resolution, VSync, Show FPS, then Render Scale,
-Upscaling, Anti-Aliasing, Texture Filter and Aspect Ratio, then Reset Display
-Settings. The generated hook builds rows 4-8 generically: it asks `main.cpp` for the title (`BBR_PcRowTitle`), the
+more). Rows: Display Mode, Resolution, VSync, Show FPS, then Frame Rate,
+Render Scale, Upscaling, Anti-Aliasing, Texture Filter and Aspect Ratio, then
+Reset Display Settings (PC row 10; Run Setup, Check for Updates and Player
+Name are rows 11-13). The generated hook builds rows 4-9 generically: it asks `main.cpp` for the title (`BBR_PcRowTitle`), the
 choices (`BBR_PcRowChoiceCount`/`BBR_PcRowChoiceText`), the current choice
 (`BBR_PcRowChoice`) and the row's y (`BBR_SettingsRowY`), and reports a change
 through `BBR_SetPcRowChoice`. The table of rows, their choices and their
@@ -517,6 +518,7 @@ without new generated-patch hashes. Every row applies live:
 
 | Row | Setting | Applies |
 |---|---|---|
+| Frame Rate 60/90/120/180/240/Display/Unlimited | `frame_rate_limit` (SDK cvar, default 60; -1 display, 0 unlimited) | Read by the guest vblank clock every tick; above the display refresh it suspends VSync |
 | Render Scale 1x/2x/3x/Auto | `bbr_render_scale` (default 1) → `resolution_scale` | `ReinitializeContext` on the guest thread, like Resolution |
 | Upscaling Bilinear/FSR 1/CAS | `present_effect` | `Presenter::ReloadGuestOutputPaintConfigFromUIThread`, posted to the UI thread |
 | Anti-Aliasing Off/FXAA/FXAA High | `swap_post_effect` | Change callback in `GraphicsSystem` |
@@ -525,8 +527,60 @@ without new generated-patch hashes. Every row applies live:
 
 `present_dither`, `present_cas_additional_sharpness` and
 `present_fsr_sharpness_reduction` stay config-only; Reset restores them too.
-The ten Graphics rows use the original Settings spacing (`SettingsRowY`: 116 +
-30 per row in 640x480 menu space).
+The eleven Graphics rows use `SettingsRowY`: 116 + 28 per row in 640x480 menu
+space (the native Settings step is 30; 28 keeps the last row above the button
+hints).
+
+**Frame Rate (2026-12-04, GitHub issue #5, untested).** The game draws one
+frame per guest vblank, and VSync Off used to fire 1000 vblanks a second, so a
+fast GPU ran far above the display's refresh. The SDK vblank worker
+(`src/graphics/graphics_system.cpp`) now takes its rate from
+`frame_rate_limit` (the old `WAIT_REG_MEM` vsync branch was already gone): 60
+(default) to 1000 frames a second, -1 ("Display") every display
+refresh, 0 unlimited (the old 1000 Hz). VSync decides host tearing, but
+Unlimited and rates more than 4% above the measured display refresh suspend
+it: the worker calls `Presenter::SetVsyncSuspendedAboveDisplay`, and the D3D12
+presenter then presents as with VSync off (`DXGI_PRESENT_ALLOW_TEARING`). A
+boot test on a 100 Hz display (2026-12-04) gave an uneven 94-128 FPS for 240
+and ~100 for Unlimited with VSync on, because the no-tearing presenter cannot
+take more. A first fix capped those rates at the display; the owner chose
+instead (2026-12-07) that VSync switch itself off above the display's
+refresh. Vulkan's presenter ignores the VSync setting (it prefers immediate
+or mailbox present modes). The first 31 `DwmFlush` returns measure the display; a
+fixed rate then ticks on `DwmFlush` when the display runs at it (within 4%),
+else on an evenly spaced timer. Display always ticks on the display
+(timer at the measured rate, else 60, when DWM can't be used). The four new
+labels (`IDS_PC_FRAME_RATE`, `IDS_PC_FRAME_MONITOR`, `IDS_PC_FRAME_90`,
+`IDS_PC_FRAME_180`, 0x1DE-0x1E1) come after the Player Name strings; 60, 120
+and 240 FPS and Unlimited reuse the old `IDS_PC_FRAME_*` lines (0x127-0x12C;
+144 and 165 are unused). At startup `UpdateDisplayRefreshText` rewrites
+`IDS_PC_FRAME_MONITOR` in every language file to "Display (<Hz>)" from
+`EnumDisplaySettingsW` (main display), like the saved player name. The choices
+(60 default, 90, 120, 180, 240, Display, Unlimited) are the owner's list
+(2026-12-07).
+
+Boot test, 2026-12-04, owner's PC (100 Hz display, windowed, in the
+background while the PC was busy): all unit tests passed; 60 and 120 FPS
+held exactly; Monitor Refresh (now Display) held 100; VSync off gave 240 then 155 for a
+240 limit and 344 then 288 unlimited (the busier title scene; a rate close to
+what the PC can draw misses vblanks and drops). Not yet checked in play:
+the Graphics page layout, hit feel at 120/240, firework and menu animation
+speed, and a 144/240 Hz display.
+
+Why rates above 60 are safe (static analysis plus the Revolution port's
+findings on the same XEX, which shipped 60-240 FPS and was played through at
+120 Hz): song time comes from the music, menu time from the CPU clock, the
+camera and the rocket launch/burst points follow splines by song time, and
+the only frame-locked steps (fade, fail slow-down) are fixed in
+`frame_step.cpp`. Hit judging was the one thing that changed with the frame
+rate: `sub_82066700` judges a press against the span of the frame before last
+(`0x821BE9D0`-`0x821BE9CC`), 16.7 ms wide at 60 FPS but 4.2 ms at 240, so hits
+landed ~19 ms later and Perfects got harder. `src/judge_span.cpp` replaces a
+span narrower than 0.85/60 s with the 60 FPS one, `[now - 2/60, now - 1/60]`
+(`0x821BE9C8` = this frame), for the call only, so judging and Timing Offset
+feel the same at any rate. Note selection (`64EA8`) still uses the game's own
+span. Still to check in play: firework particles and menu animations at 120
+and 240.
 
 The Resolution row's own scale (720p 1x, 1080p/1440p 2x, 4K 3x) is now used
 only when Render Scale is Auto. Configs that saved a non-default

@@ -1,0 +1,95 @@
+diff --git a/plume_d3d12.cpp b/plume_d3d12.cpp
+index 803dbdc..7740ee1 100644
+--- a/plume_d3d12.cpp
++++ b/plume_d3d12.cpp
+@@ -2674,6 +2674,16 @@ namespace plume {
+         }
+     }
+ 
++    D3D12CommandQueue::D3D12CommandQueue(D3D12Device *device, ID3D12CommandQueue *existingQueue) {
++        assert(device != nullptr);
++        assert(existingQueue != nullptr);
++
++        this->device = device;
++        this->type = RenderCommandListType::DIRECT;
++        d3d = existingQueue;
++        d3d->AddRef();
++    }
++
+     D3D12CommandQueue::~D3D12CommandQueue() {
+         if (d3d != nullptr) {
+             d3d->Release();
+@@ -3673,7 +3683,20 @@ namespace plume {
+             }
+ 
+             ID3D12Device8 *deviceOption = nullptr;
+-            res = D3D12CreateDevice(adapterOption, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&deviceOption));
++            if (renderInterface->adoptDevice != nullptr) {
++                // BBR: only the adapter of the adopted device, and that device itself.
++                LUID adoptLuid = renderInterface->adoptDevice->GetAdapterLuid();
++                if ((adapterDesc.AdapterLuid.LowPart != adoptLuid.LowPart) || (adapterDesc.AdapterLuid.HighPart != adoptLuid.HighPart)) {
++                    adapterOption->Release();
++                    continue;
++                }
++
++                res = renderInterface->adoptDevice->QueryInterface(IID_PPV_ARGS(&deviceOption));
++            }
++            else {
++                res = D3D12CreateDevice(adapterOption, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&deviceOption));
++            }
++
+             if (FAILED(res)) {
+                 adapterOption->Release();
+                 continue;
+@@ -4265,6 +4288,20 @@ namespace plume {
+ 
+     // Global creation function.
+     
++    std::unique_ptr<RenderInterface> CreateD3D12InterfaceForDevice(ID3D12Device *device) {
++        std::unique_ptr<D3D12Interface> createdInterface = std::make_unique<D3D12Interface>();
++        if (!createdInterface->isValid()) {
++            return nullptr;
++        }
++
++        createdInterface->adoptDevice = device;
++        return createdInterface;
++    }
++
++    std::unique_ptr<RenderCommandQueue> WrapD3D12CommandQueue(RenderDevice *device, ID3D12CommandQueue *queue) {
++        return std::make_unique<D3D12CommandQueue>(static_cast<D3D12Device *>(device), queue);
++    }
++
+     std::unique_ptr<RenderInterface> CreateD3D12Interface() {
+         std::unique_ptr<D3D12Interface> createdInterface = std::make_unique<D3D12Interface>();
+         return createdInterface->isValid() ? std::move(createdInterface) : nullptr;
+diff --git a/plume_d3d12.h b/plume_d3d12.h
+index 4827452..1963d82 100644
+--- a/plume_d3d12.h
++++ b/plume_d3d12.h
+@@ -261,6 +261,8 @@ namespace plume {
+         RenderCommandListType type = RenderCommandListType::UNKNOWN;
+ 
+         D3D12CommandQueue(D3D12Device *device, RenderCommandListType type);
++        // BBR: wraps a queue created elsewhere (the SDK's D3D12 provider).
++        D3D12CommandQueue(D3D12Device *device, ID3D12CommandQueue *existingQueue);
+         ~D3D12CommandQueue() override;
+         std::unique_ptr<RenderCommandList> createCommandList() override;
+         std::unique_ptr<RenderSwapChain> createSwapChain(const RenderSwapChainDesc &desc) override;
+@@ -481,6 +483,8 @@ namespace plume {
+ 
+     struct D3D12Interface : RenderInterface {
+         IDXGIFactory4 *dxgiFactory = nullptr;
++        // BBR: when set, createDevice uses this device instead of creating one.
++        ID3D12Device *adoptDevice = nullptr;
+         RenderInterfaceCapabilities capabilities;
+         std::vector<std::string> deviceNames;
+         bool allowTearing = false;
+@@ -492,4 +496,8 @@ namespace plume {
+         const std::vector<std::string> &getDeviceNames() const override;
+         bool isValid() const;
+     };
++
++    // BBR: share a device and queue with other D3D12 code in the process.
++    std::unique_ptr<RenderInterface> CreateD3D12InterfaceForDevice(ID3D12Device *device);
++    std::unique_ptr<RenderCommandQueue> WrapD3D12CommandQueue(RenderDevice *device, ID3D12CommandQueue *queue);
+ };

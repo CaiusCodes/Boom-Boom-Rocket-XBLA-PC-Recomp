@@ -1,4 +1,4 @@
-Matching runtime dependency source for Boom Boom Rocket XBLA PC Recomp v0.9a
+Matching runtime dependency source for Boom Boom Rocket XBLA PC Recomp v0.9.2
 =========================================================================
 
 This archive accompanies the portable binary release. FFmpeg (libavcodec and
@@ -9,6 +9,9 @@ the Windows FFmpeg configuration. See licenses/ for LGPL 2.1 and other notices.
 The GPU plugin (rexgpu-xenos.dll) contains both the D3D12 and the Vulkan
 backend; the Vulkan dependencies (volk, Vulkan-Headers, Vulkan Memory
 Allocator, SPIRV-Headers, SPIRV-Tools, glslang) are under sdk-source/thirdparty.
+The Plume renderer plugin (rexgpu-native.dll, MIT-licensed code only) is built
+from the game's source repository with the same SDK headers, so it keeps
+working beside a runtime rebuilt from this archive.
 
 To rebuild/relink the native runtime with modified LGPL libraries, install Git,
 CMake 3.25+, Ninja, Clang 18+ and the Visual Studio C++ Build Tools/Windows SDK.

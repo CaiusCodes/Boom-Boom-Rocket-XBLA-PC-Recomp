@@ -30,6 +30,7 @@
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/system/interfaces/graphics.h>
 
 #include <algorithm>
 #include <chrono>
@@ -207,6 +208,12 @@ REX_HOOK_RAW(sub_82080928) {
   s.last = now;
   s.raw_c4 = raw_c4;
   s.raw_cc = raw_cc;
+  if (rex::frame_trace::Enabled()) {
+    // Song clock audit (Analyze-SongClock.py): mark 6, a = 6 | sample rate << 8,
+    // b = raw audio position << 32 | smoothed position, both in samples.
+    rex::frame_trace::Record(rex::frame_trace::Event::kMark, 6 | (uint64_t(nominal) << 8),
+                             (uint64_t(raw_c4) << 32) | uint32_t(std::llround(s.est)));
+  }
 
   // +0xC4 feeds the frame delta, +0xCC the song time. Smoothing moves both; the
   // lag shift moves only the song time (a constant shift must not change dt).
