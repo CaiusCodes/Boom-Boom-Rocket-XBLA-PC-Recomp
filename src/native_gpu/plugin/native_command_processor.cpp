@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include <d3d12.h>
+#include <wrl/client.h>
 #include <xxhash.h>
 
 #include <rex/cvar.h>
@@ -21,6 +23,21 @@ namespace bbr::native_gpu {
 
 using namespace rex::graphics;
 
+namespace {
+// Plume cannot use the presenter's device. The game restarts itself with the
+// classic renderer (saved), so the player sees a picture rather than an
+// aborted start; if it cannot, SetupContext fails as before.
+bool PlumeDeviceFailed(const char* reason) {
+  REXLOG_ERROR("Native renderer: {}", reason);
+  using FailedFn = void (*)(const char*);
+  if (auto failed = reinterpret_cast<FailedFn>(
+          GetProcAddress(GetModuleHandleW(nullptr), "BBR_NativeRendererFailed"))) {
+    failed(reason);  // Does not return when the restart started.
+  }
+  return false;
+}
+}  // namespace
+
 NativeCommandProcessor::NativeCommandProcessor(GraphicsSystem* graphics_system,
                                                rex::system::KernelState* kernel_state)
     : CommandProcessor(graphics_system, kernel_state) {}
@@ -36,17 +53,29 @@ bool NativeCommandProcessor::SetupContext() {
     REXLOG_ERROR("Native renderer: no D3D12 provider");
     return false;
   }
+  // Plume works on an ID3D12Device8 (Windows 10 2004, build 19041, and
+  // later). The game checks the Windows build before it picks this renderer;
+  // this catches whatever that check missed. bbr_test_old_windows = 2
+  // pretends the device has no ID3D12Device8.
+  {
+    Microsoft::WRL::ComPtr<ID3D12Device8> device8;
+    const bool test_fail = rex::cvar::GetFlagByName("bbr_test_old_windows") == "2";
+    if (test_fail || FAILED(provider->GetDevice()->QueryInterface(IID_PPV_ARGS(&device8)))) {
+      return PlumeDeviceFailed(test_fail
+                                   ? "the D3D12 device has no ID3D12Device8 (bbr_test_old_windows = 2)"
+                                   : "the D3D12 device has no ID3D12Device8 (Windows older than "
+                                     "10 version 2004?)");
+    }
+  }
   // Plume shares the SDK's device and direct queue, so the presenter and the
   // renderer see each other's work in queue order.
   plume_interface_ = plume::CreateD3D12InterfaceForDevice(provider->GetDevice());
   if (!plume_interface_) {
-    REXLOG_ERROR("Native renderer: Plume could not use the D3D12 device");
-    return false;
+    return PlumeDeviceFailed("Plume could not use the D3D12 device");
   }
   plume_device_ = plume_interface_->createDevice();
   if (!plume_device_) {
-    REXLOG_ERROR("Native renderer: Plume device creation failed");
-    return false;
+    return PlumeDeviceFailed("Plume device creation failed");
   }
   plume_queue_ = plume::WrapD3D12CommandQueue(plume_device_.get(), provider->GetDirectQueue());
   {

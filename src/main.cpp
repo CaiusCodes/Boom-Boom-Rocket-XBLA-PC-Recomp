@@ -29,6 +29,21 @@ REXCVAR_DEFINE_STRING(bbr_test_input_file, "", "BBR/Debug",
                       "Test-only: text file of pad presses and screenshot requests to play back "
                       "(src/test_input.h; empty = off)");
 
+REXCVAR_DEFINE_INT32(bbr_test_old_windows, 0, "BBR/Debug",
+                     "Test-only: pretend this PC cannot run the native renderer's Direct3D 12 "
+                     "device. 1 = act like Windows 10 1809 (build 17763) at the startup check; "
+                     "2 = fail only when the renderer takes the device (the restart safety net)")
+    .range(0, 2);
+
+#ifdef _WIN32
+// The native renderer plugin calls this (found with GetProcAddress on the
+// game's own module) when Plume cannot use the Direct3D 12 device. Returns
+// only if the game could not be restarted with the classic renderer.
+extern "C" __declspec(dllexport) void BBR_NativeRendererFailed(const char* reason) {
+  BoomBoomRocketApp::RestartWithClassicRenderer(reason);
+}
+#endif
+
 REXCVAR_DEFINE_INT32(bbr_timing_offset_ms, 0, "BBR/Gameplay",
                     "Hit timing offset in milliseconds; positive accepts later hits");
 REXCVAR_DEFINE_INT32(bbr_audio_sync_offset_reset, 0, "BBR/Gameplay",

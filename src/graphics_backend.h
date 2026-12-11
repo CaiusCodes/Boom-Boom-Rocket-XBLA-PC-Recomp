@@ -48,12 +48,40 @@ inline bool IsWineBuiltinDll(HMODULE module) {
   return std::memcmp(reinterpret_cast<const char*>(module) + 0x40, "Wine builtin DLL", 16) == 0;
 }
 
-// Empty when the native renderer can run here: its plugin is beside the game
-// and the HLSL compiler it uses is Microsoft's. Wine and Proton bring their own
-// d3dcompiler_47.dll, which cannot compile the renderer's shaders (Proton 10
-// on a Steam Deck: the start aborts); Microsoft's DLL, installed into the
-// Wine prefix, works.
-inline std::string_view NativeRendererProblem() {
+// Plume works on an ID3D12Device8, which Windows has from Windows 10 version
+// 2004 (build 19041). Older Windows (1809, 1909 and the like) can still run
+// classic, whose D3D12 path needs only an ordinary ID3D12Device.
+constexpr unsigned long kNativeRendererMinWindowsBuild = 19041;
+
+// The real Windows build. GetVersionEx answers by the program's manifest, so
+// this asks ntdll's RtlGetVersion. 0 if it cannot be read.
+inline unsigned long WindowsBuildNumber() {
+  using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
+  HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+  const auto rtl_get_version =
+      ntdll ? reinterpret_cast<RtlGetVersionFn>(GetProcAddress(ntdll, "RtlGetVersion")) : nullptr;
+  OSVERSIONINFOW info{};
+  info.dwOSVersionInfoSize = sizeof(info);
+  if (!rtl_get_version || rtl_get_version(&info) != 0) return 0;
+  return info.dwBuildNumber;
+}
+
+// Empty when the native renderer can run here: Windows is new enough for
+// Plume's device, its plugin is beside the game and the HLSL compiler it uses
+// is Microsoft's. Wine and Proton bring their own d3dcompiler_47.dll, which
+// cannot compile the renderer's shaders (Proton 10 on a Steam Deck: the start
+// aborts); Microsoft's DLL, installed into the Wine prefix, works.
+// test_old_windows: bbr_test_old_windows; 1 acts as if this were Windows 10
+// 1809 (build 17763).
+inline std::string_view NativeRendererProblem(int test_old_windows = 0) {
+  // Wine reports the Windows version its prefix is set to; the compiler check
+  // below decides there, as before.
+  static const bool under_wine =
+      GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+  const unsigned long build = test_old_windows == 1 ? 17763 : WindowsBuildNumber();
+  if (!under_wine && build != 0 && build < kNativeRendererMinWindowsBuild) {
+    return "it needs Windows 10 version 2004 (build 19041) or later";
+  }
   wchar_t exe_path[MAX_PATH] = {};
   GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
   std::wstring plugin(exe_path);
@@ -103,7 +131,7 @@ inline bool D3D12Usable() {
 #else
 // Linux: the xenos plugin is built with Vulkan only, and the native renderer
 // is Direct3D 12 only.
-inline std::string_view NativeRendererProblem() { return "the native renderer is Windows only"; }
+inline std::string_view NativeRendererProblem(int = 0) { return "the native renderer is Windows only"; }
 inline bool D3D12Usable() { return false; }
 #endif
 

@@ -221,6 +221,53 @@ class BoomBoomRocketApp : public rex::ReXApp {
     return app;
   }
 
+#ifdef _WIN32
+  // Called by the native renderer plugin (through BBR_NativeRendererFailed)
+  // when Plume cannot start on the presenter's Direct3D 12 device after the
+  // startup checks let it through. The renderer cannot be swapped in place, so
+  // this saves bbr_renderer = classic and starts the game again, once. Returns
+  // only when it could not restart; the caller then fails as before.
+  static void RestartWithClassicRenderer(const char* reason) {
+    REXLOG_CAT_ERROR(rex::log::core(), "BBR: the native renderer could not start: {}",
+                     reason ? reason : "unknown");
+    BoomBoomRocketApp* app = current_instance_;
+    if (GetEnvironmentVariableW(L"BBR_RENDERER_RESTARTED", nullptr, 0) != 0) {
+      REXLOG_CAT_ERROR(rex::log::core(), "BBR: already restarted once for this; not again");
+      return;
+    }
+    if (!app || app->config_path().empty() ||
+        !rex::cvar::SetFlagByName("bbr_renderer", "classic")) {
+      return;
+    }
+    rex::cvar::SaveConfig(app->config_path());
+    // A clean hand-over, not a crash: keep the saved shaders.
+    bbr::CompleteStartupGuard();
+    std::wstring command_line = GetCommandLineW();
+    std::vector<wchar_t> buffer(command_line.begin(), command_line.end());
+    buffer.push_back(L'\0');
+    const std::wstring exe = bbr::ExecutablePath().wstring();
+    SetEnvironmentVariableW(L"BBR_RENDERER_RESTARTED", L"1");
+    STARTUPINFOW startup_info{};
+    startup_info.cb = sizeof(startup_info);
+    PROCESS_INFORMATION process_info{};
+    if (!CreateProcessW(exe.c_str(), buffer.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr,
+                        &startup_info, &process_info)) {
+      REXLOG_CAT_ERROR(rex::log::core(), "BBR: could not restart the game (error {})",
+                       GetLastError());
+      SetEnvironmentVariableW(L"BBR_RENDERER_RESTARTED", nullptr);
+      return;
+    }
+    CloseHandle(process_info.hThread);
+    CloseHandle(process_info.hProcess);
+    REXLOG_CAT_WARN(rex::log::core(),
+                    "BBR: renderer set to classic (saved); restarting the game");
+    rex::FlushLogging();
+    // Other threads (audio, guest) are still running: end the process at once
+    // rather than run exit handlers under them.
+    TerminateProcess(GetCurrentProcess(), 0);
+  }
+#endif
+
   static void SavePcSettings() {
     BoomBoomRocketApp* app = current_instance_;
     if (!app || app->config_path().empty()) {
@@ -896,7 +943,10 @@ class BoomBoomRocketApp : public rex::ReXApp {
       const std::string renderer = rex::cvar::GetFlagByName("bbr_renderer");
       const bbr::RendererChoice choice = bbr::ChooseRenderer(
           renderer, gpu_backend_,
-          renderer == "native" ? bbr::NativeRendererProblem() : std::string_view{},
+          renderer == "native"
+              ? bbr::NativeRendererProblem(
+                    std::atoi(rex::cvar::GetFlagByName("bbr_test_old_windows").c_str()))
+              : std::string_view{},
           shader_cache_cleared_ >= 0);
       config.gpu_plugin = std::string(choice.plugin);
       if (!choice.reason.empty()) {
