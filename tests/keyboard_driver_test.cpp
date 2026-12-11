@@ -211,6 +211,11 @@ int main() {
           bbr::ChooseRenderer("native","d3d12","",true).plugin=="xenos" &&
           bbr::ChooseRenderer("native","d3d12","",true).reason.size()>0,
           "native renderer only on D3D12, when shipped, and not after a failed start");
+#ifdef _WIN32
+    Check(bbr::WindowsBuildNumber()>=10240 &&
+          bbr::NativeRendererProblem(1)=="it needs Windows 10 version 2004 (build 19041) or later",
+          "the real Windows build is read; before build 19041 (test value 1) native is not used");
+#endif
   }
   {
     Check(bbr::NormalizeRenderScale(1)==1 && bbr::NormalizeRenderScale(2)==2 && bbr::NormalizeRenderScale(3)==3,
