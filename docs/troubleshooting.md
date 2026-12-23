@@ -14,6 +14,11 @@
 
 Older installs used a separate setup executable and a `Game` folder. Extract the new release into the same folder and run it: your game files, saves and settings are imported automatically. The old folder is copied, not moved, so it stays as a backup; delete it yourself once you've checked the new copy.
 
+## The game won't start (0xc0000142 or 0xc000001d)
+
+- Versions up to v0.9.2 need a processor with AVX2. On older or budget CPUs (Pentium and Celeron, Core 2nd and 3rd generation, AMD FX) Windows stops the game with **0xc0000142** or **0xc000001d**. Newer versions need only SSE4.2, which nearly every 64-bit CPU from 2011 on has.
+- Install the latest Microsoft Visual C++ Redistributable (x64) from Microsoft and restart the PC.
+
 ## Graphics
 
 - On Windows the game uses the **Plume** renderer (Direct3D 12). If a start with Plume doesn't finish, the next start uses **Classic** automatically. To always use Classic, set `bbr_renderer = "classic"` in `resources/boom_boom_rocket.toml`.

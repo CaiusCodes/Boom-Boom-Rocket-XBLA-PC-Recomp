@@ -20,7 +20,7 @@ cmake --build --preset win-amd64-release --target boom_boom_rocket
 
 You need Git, CMake 3.25+, Ninja, clang 20, Python 3 and patchelf.
 
-1. Check out ReXGlue at the commit in `patches/sdk.json` with its submodules, apply the SDK patches with `python3 tools/apply_source_patches.py <sdk folder> patches/sdk.json`, then build it with clang and Vulkan (no Direct3D 12) and install it into `out/sdk-install`.
+1. Check out ReXGlue at the commit in `patches/sdk.json` with its submodules, apply the SDK patches with `python3 tools/apply_source_patches.py <sdk folder> patches/sdk.json`, then build and install it into `out/sdk-install` with `tools/build_sdk.sh <sdk folder>` (clang, Vulkan, no Direct3D 12, x86-64-v2).
 2. Regenerate the game code from your own extracted game folder (one holding `default.xex`, such as an imported install's `resources/assets`):
 
    ```sh

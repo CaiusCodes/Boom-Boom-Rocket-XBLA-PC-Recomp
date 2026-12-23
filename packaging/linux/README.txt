@@ -69,7 +69,7 @@ Anti-Aliasing, Texture Filter and Aspect Ratio, as on Windows.
 REQUIREMENTS / LIMITATIONS
 --------------------------
 64-bit Linux with glibc 2.39 or newer (SteamOS 3.7+, Ubuntu 24.04+, Fedora 40+,
-Arch), an AVX2-capable CPU, a Vulkan 1.2 GPU driver (Mesa RADV, ANV or the
+Arch), an SSE4.2-capable CPU (x86-64-v2), a Vulkan 1.2 GPU driver (Mesa RADV, ANV or the
 NVIDIA driver), Python 3 (for the import) and PipeWire or PulseAudio.
 kdialog or zenity shows the file chooser and messages; without them, give the
 package on the command line.

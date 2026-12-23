@@ -90,7 +90,7 @@ Playing on a Steam Deck? See [Steam Deck setup](docs/steam-deck.md).
 
 - **Windows:** Windows 10 or 11 (64-bit) with a Direct3D 12 graphics card, with automatic Vulkan fallback when no Direct3D 12 GPU is found. The launcher uses .NET Framework 4.8, included with Windows 10 and 11
 - **Linux:** 64-bit (x86-64) with glibc 2.39 or newer, a Vulkan 1.2 driver, Python 3 for the import, and PipeWire or PulseAudio
-- **CPU:** AVX2 support (x86-64-v3), usually 2014 or newer
+- **CPU:** 64-bit with SSE4.2 (x86-64-v2), usually 2011 or newer. AVX and AVX2 are not needed.
 - Your own Boom Boom Rocket XBLA package (Title ID `5841086A`, supported build only)
 
 ## Controls

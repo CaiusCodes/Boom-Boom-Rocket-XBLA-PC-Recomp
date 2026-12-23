@@ -127,7 +127,7 @@ Conflicting save/config destinations are rejected instead of overwritten.
 
 REQUIREMENTS / LIMITATIONS
 -------------------------
-Windows 10/11 x64, AVX2-capable CPU, a Direct3D 12 or Vulkan GPU (Vulkan is used
+Windows 10/11 x64, SSE4.2-capable CPU (x86-64-v2; AVX/AVX2 not needed), a Direct3D 12 or Vulkan GPU (Vulkan is used
 automatically when no Direct3D 12 GPU is found) and .NET Framework 4.8.
 One tested original executable revision is supported; renamed/repacked containers
 are accepted if their executable matches. Unsupported revisions are rejected.

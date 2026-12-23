@@ -462,12 +462,25 @@ namespace Bbr.Setup {
                 if(!File.Exists(runtime))throw new IOException("Runtime is missing. Extract the complete download, including resources.");
                 if(!UserDataAvailable())throw new IOException(MissingUserDataMessage(CustomUserData()));
                 if(!CpuSupported())throw new IOException(UnsupportedCpuMessage);
-                using(var process=Process.Start(new ProcessStartInfo(runtime,RuntimeArguments??""){WorkingDirectory=Resources,UseShellExecute=false})) {
-                    // The runtime is built for x86-64-v3 (AVX2/FMA/BMI2). An older CPU
-                    // stops it at once with STATUS_ILLEGAL_INSTRUCTION; explain that
-                    // instead of the game silently not opening.
-                    if(process!=null&&process.WaitForExit(3000)&&process.ExitCode==unchecked((int)0xC000001D))
-                        throw new IOException(UnsupportedCpuMessage);
+                // The loader's own "unable to start correctly" box would hold the
+                // failed process open; with critical-error boxes off (inherited by
+                // the child at creation) it exits at once and the code below can
+                // explain why.
+                uint errorMode=SetErrorMode(SemFailCriticalErrors);
+                SetErrorMode(errorMode|SemFailCriticalErrors);
+                Process process;
+                try{process=Process.Start(new ProcessStartInfo(runtime,RuntimeArguments??""){WorkingDirectory=Resources,UseShellExecute=false});}
+                finally{SetErrorMode(errorMode);}
+                using(process) {
+                    // The runtime is built for x86-64-v2 (SSE4.2/POPCNT). A CPU below
+                    // that stops it at once: STATUS_ILLEGAL_INSTRUCTION in game code,
+                    // or STATUS_DLL_INIT_FAILED when it happens while rexruntime.dll
+                    // initialises. Say so instead of the game silently not opening.
+                    if(process!=null&&process.WaitForExit(3000)) {
+                        int code=process.ExitCode;
+                        if(code==unchecked((int)0xC000001D))throw new IOException(UnsupportedCpuMessage);
+                        if(code==unchecked((int)0xC0000142)||code==unchecked((int)0xC0000135))throw new IOException(StartFailedMessage(code));
+                    }
                 }
             }
         }
@@ -475,13 +488,24 @@ namespace Bbr.Setup {
             return "Your save folder is not available:\n"+folder+"\n\nReconnect the drive it is on, or choose another save folder (or the default) in setup.";
         }
         [DllImport("kernel32.dll")] static extern bool IsProcessorFeaturePresent(uint feature);
-        const uint PfAvx=39,PfAvx2=40;
-        // A plain API query, no generated code. Windows builds that predate these
-        // feature IDs report both as absent, so only "AVX but no AVX2" (Sandy/Ivy
-        // Bridge, AMD Bulldozer/Piledriver) is rejected here; anything else is left
-        // to the STATUS_ILLEGAL_INSTRUCTION check above.
-        internal static bool CpuSupported(){return IsProcessorFeaturePresent(PfAvx2)||!IsProcessorFeaturePresent(PfAvx);}
-        internal const string UnsupportedCpuMessage="This PC's processor is not supported. Boom Boom Rocket needs a CPU with AVX2 "+
-            "(Intel Core 4th generation \"Haswell\" or newer, or AMD Ryzen / Excavator or newer).";
+        [DllImport("kernel32.dll")] static extern uint SetErrorMode(uint mode);
+        const uint SemFailCriticalErrors=1;
+        const uint PfSse41=37,PfSse42=38,PfAvx=39,PfAvx2=40;
+        // A plain API query, no generated code. The game needs x86-64-v2 (SSE4.2
+        // and POPCNT; every SSE4.2 CPU has POPCNT). Windows builds that predate
+        // these feature IDs report all of them as absent, so SSE4.2 is only
+        // required when Windows reports at least one of them; otherwise the exit
+        // code check in Launch() catches an unsupported CPU.
+        internal static bool CpuSupported() {
+            bool known=IsProcessorFeaturePresent(PfSse41)||IsProcessorFeaturePresent(PfSse42)||IsProcessorFeaturePresent(PfAvx)||IsProcessorFeaturePresent(PfAvx2);
+            return !known||IsProcessorFeaturePresent(PfSse42);
+        }
+        internal const string UnsupportedCpuMessage="This PC's processor is not supported. Boom Boom Rocket needs a 64-bit CPU with SSE4.2 "+
+            "(Intel Core i3/i5/i7 first generation, Pentium or Celeron from 2011 or newer, or AMD FX / Ryzen or newer).";
+        internal static string StartFailedMessage(int code) {
+            return "Boom Boom Rocket could not start (error 0x"+code.ToString("X8")+": a game library failed to load).\n\n"+
+                "Install the latest Microsoft Visual C++ Redistributable (x64) from Microsoft, restart the PC and try again. "+
+                "If it still fails, the processor may be too old: the game needs a 64-bit CPU with SSE4.2.";
+        }
     }
 }

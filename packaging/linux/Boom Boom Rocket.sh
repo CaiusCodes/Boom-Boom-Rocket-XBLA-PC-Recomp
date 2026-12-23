@@ -151,6 +151,16 @@ if [ ! -x "$GAME" ] || [ ! -f "$IMPORTER" ]; then
   say error "resources/boom_boom_rocket is missing. Extract the whole download again."
   exit 1
 fi
+# The game is built for x86-64-v2 (SSE4.2 + POPCNT). Below that it would die
+# with SIGILL and no message, so check the CPU flags first.
+if [ -r /proc/cpuinfo ] && [ "$(uname -m)" = x86_64 ]; then
+  cpu_flags=" $(grep -m1 '^flags' /proc/cpuinfo | cut -d: -f2) "
+  case "$cpu_flags" in
+    *" sse4_2 "*" popcnt "*|*" popcnt "*" sse4_2 "*) ;;
+    *) say error "This PC's processor is not supported. Boom Boom Rocket needs a 64-bit CPU with SSE4.2 and POPCNT (Intel Core i3/i5/i7 first generation, Pentium or Celeron from 2011 or newer, or AMD FX / Ryzen or newer)."
+       exit 1 ;;
+  esac
+fi
 if ! command -v python3 >/dev/null 2>&1; then
   say error "Boom Boom Rocket needs Python 3 (python3) to import your game files, and it was not found."
   exit 1

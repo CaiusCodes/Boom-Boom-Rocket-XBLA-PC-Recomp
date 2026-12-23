@@ -158,7 +158,7 @@ Do not rename numbered storage directories. Back up the entire portable folder.
 
 ## 4. Clean Windows build, starting with only this repository
 
-Supported/tested target: Windows 10/11 x64, AVX2/x86-64-v3 CPU, D3D12 GPU (Vulkan
+Supported/tested target: Windows 10/11 x64, SSE4.2/x86-64-v2 CPU (AVX not needed), D3D12 GPU (Vulkan
 fallback, see section 7).
 Linux/ARM presets exist from the template but this port is Windows-specific and
 has not been validated on them. Do not promise cross-platform builds.
@@ -222,7 +222,9 @@ tomlplusplus, simde, xxHash, spdlog, fmt, snappy, utfcpp, ImGui, SDL3, Tracy,
 o1heap and inja. Unused nested example/test submodules are not fetched.
 
 `Build-Sdk.ps1` applies `patches/sdk.json` and builds Release with Clang,
-`-march=x86-64-v3`, D3D12 ON, Vulkan ON (both backends in one `rexgpu-xenos.dll`)
+`-march=x86-64-v2` (`-March`; recorded in
+`share/rexglue/bbr-x86-march.txt`, which CMakeLists.txt checks against
+`BBR_X86_MARCH`), D3D12 ON, Vulkan ON (both backends in one `rexgpu-xenos.dll`)
 and SDK tests OFF. Source path mappings
 avoid embedding checkout paths in assert/file strings. Output goes to
 `out/sdk-build`, installed SDK to `out/sdk-install`. These paths are relative

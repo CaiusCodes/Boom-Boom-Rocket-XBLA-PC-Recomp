@@ -43,6 +43,12 @@ are both correctly rounded, and nothing else changes rounding. The CPU
 requirement does not change, because the SDK DLLs already need x86-64-v3.
 `BBR_HOST_ISA` (CMake cache) can be set empty to restore the old flags.
 
+**Superseded (2026-12):** the AVX2 requirement locked out Pentium/Celeron and
+pre-Haswell CPUs (0xC0000142 at launch), so the game, the Plume plugin and the
+whole SDK are now built at `x86-64-v2` (`BBR_X86_MARCH`, `Build-Sdk.ps1
+-March`). FMA/MOVBE/LZCNT are no longer used; the GoldenEye port measured about
+7-12% more CPU time from the same change and still held 60 fps.
+
 **Still needed:** a Windows Release build, then a title-screen smoke test and a
 song played through. A useful number to compare is the F4/Show FPS readout or
 CPU time of the main guest thread in the same song, before and after.
