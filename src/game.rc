@@ -10,9 +10,12 @@ BEGIN
  BEGIN
   BLOCK "040904B0"
   BEGIN
+   VALUE "CompanyName", "CaiusCodes\0"
    VALUE "FileDescription", "Boom Boom Rocket\0"
    VALUE "FileVersion", "0.9.3\0"
-   VALUE "ProductName", "Boom Boom Rocket XBLA Recomp\0"
+   VALUE "InternalName", "boom_boom_rocket\0"
+   VALUE "OriginalFilename", "boom_boom_rocket.exe\0"
+   VALUE "ProductName", "Boom Boom Rocket XBLA PC Recomp\0"
    VALUE "ProductVersion", "0.9.3\0"
   END
  END

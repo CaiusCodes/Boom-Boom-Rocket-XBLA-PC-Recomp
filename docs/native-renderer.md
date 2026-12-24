@@ -8,8 +8,8 @@ resolve, which is what costs most at 3x.
 
 Since v0.9.2 it is the default renderer on Windows and ships in the release
 (`rexgpu-native.dll`, built with `-DBBR_NATIVE_RENDERER=ON`). Classic is always
-built and is used with Vulkan, on Linux, and after a start with Plume that did
-not finish.
+built and is used with Vulkan, on Linux, and after three starts in a row with Plume that
+did not finish.
 
 ## How it fits in
 
@@ -34,8 +34,13 @@ not finish.
 
 `bbr_renderer = "native"` in the game's config file (the default on Windows;
 `"classic"` on Linux). It is used only when: the graphics API is Direct3D 12, `rexgpu-native.dll` and
-`d3dcompiler_47.dll` are present, and the last start finished. A start that
-did not finish switches the setting back to `"classic"` and saves it.
+`d3dcompiler_47.dll` are present, and it has not failed to start three times in
+a row. `cache/plume-starts.txt` holds the version and that count; a good start
+with Plume removes it, a new version ignores it, and the setting itself is never
+changed. A start counts as good after 300 frames, after 5 seconds of frames, or
+when the player closes the game once it draws. The first start of a version with
+`bbr_renderer_reset` sets a saved `"classic"` back to the default once, because
+older versions saved it after any unfinished start.
 A Graphics menu row is planned once the Frame Rate row work has landed (both
 edit the same menu table).
 

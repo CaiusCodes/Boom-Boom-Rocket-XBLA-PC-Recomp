@@ -21,7 +21,7 @@ Older installs used a separate setup executable and a `Game` folder. Extract the
 
 ## Graphics
 
-- On Windows the game uses the **Plume** renderer (Direct3D 12). If a start with Plume doesn't finish, the next start uses **Classic** automatically. To always use Classic, set `bbr_renderer = "classic"` in `resources/boom_boom_rocket.toml`.
+- On Windows the game uses the **Plume** renderer (Direct3D 12). If a start with Plume doesn't finish, the next start tries it again; after three in a row, this version of the game uses **Classic**, which is much slower on a weak graphics chip. To make it try Plume again, delete `resources/userdata/cache/plume-starts.txt`. To always use Classic, set `bbr_renderer = "classic"` in `resources/boom_boom_rocket.toml`.
 - Without a Direct3D 12 GPU, Windows switches to Vulkan by itself. Linux and Proton always use Classic.
 - If the game runs slowly, lower **Render Scale** to 1x or turn off anti-aliasing under **Help & Options → Graphics**.
 - With V-Sync on, a Frame Rate above your display's refresh rate turns V-Sync off so the game can reach it.

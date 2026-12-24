@@ -21,7 +21,7 @@ In PowerShell from this extracted archive run:
 
 No original game executable or assets are needed to rebuild these libraries
 or the SDK runtime. Modify the FFmpeg/libmspack source before rebuilding if
-desired. Copy the rebuilt rexruntime.dll, rexgpu-xenos.dll and TracyClient.dll
+desired. Copy the rebuilt rexruntime.dll and rexgpu-xenos.dll
 from out/sdk-install/bin into your installed Game/resources folder, together.
 The project header/API patch uses GPU ABI 2; keep host and plugin versions matched.
 The executable's translated PPC code is separate from these SDK libraries.

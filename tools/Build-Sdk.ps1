@@ -14,8 +14,10 @@ $InstallDirectory=[IO.Path]::GetFullPath($InstallDirectory)
 & (Join-Path $PSScriptRoot 'Apply-SourcePatches.ps1') -Directory $SdkDirectory -Manifest (Join-Path $root 'patches/sdk.json')
 $sourceMap=$SdkDirectory.Replace('\','/')
 $buildMap=$BuildDirectory.Replace('\','/')
+# Company, product and version details for rexruntime.dll and rexgpu-xenos.dll.
+$versionInfo=(Join-Path $root 'cmake/version_info.cmake').Replace('\','/')
 $flags="-march=$March -ffile-prefix-map=$sourceMap/=rexglue-sdk/ -ffile-prefix-map=$buildMap/=sdk-build/"
-& cmake -S $SdkDirectory -B $BuildDirectory -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_INSTALL_PREFIX=$InstallDirectory" -DREXGLUE_USE_D3D12=ON -DREXGLUE_USE_VULKAN=ON -DREXGLUE_BUILD_TESTS=OFF
+& cmake -S $SdkDirectory -B $BuildDirectory -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_INSTALL_PREFIX=$InstallDirectory" -DREXGLUE_USE_D3D12=ON -DREXGLUE_USE_VULKAN=ON -DREXGLUE_BUILD_TESTS=OFF "-DCMAKE_PROJECT_ReXGlue_INCLUDE=$versionInfo"
 if($LASTEXITCODE -ne 0){throw 'SDK configure failed'}
 & cmake --build $BuildDirectory --parallel $Jobs
 if($LASTEXITCODE -ne 0){throw 'SDK build failed'}

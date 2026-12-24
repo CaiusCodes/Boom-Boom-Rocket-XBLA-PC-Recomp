@@ -7,7 +7,8 @@ using Bbr.Setup;
 
 [assembly: AssemblyTitle("Boom Boom Rocket")]
 [assembly: AssemblyDescription("Portable Boom Boom Rocket launcher and game-file importer")]
-[assembly: AssemblyProduct("Boom Boom Rocket")]
+[assembly: AssemblyCompany("CaiusCodes")]
+[assembly: AssemblyProduct("Boom Boom Rocket XBLA PC Recomp")]
 [assembly: AssemblyVersion("0.9.3.0")]
 [assembly: AssemblyFileVersion("0.9.3.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]

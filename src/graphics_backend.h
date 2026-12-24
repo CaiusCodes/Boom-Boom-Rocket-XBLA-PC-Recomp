@@ -14,6 +14,14 @@
 #include <d3d12.h>
 #endif
 
+// Plume is the default where it runs: Windows with Direct3D 12. Elsewhere (the
+// Vulkan API, Proton/Wine, Linux) the game uses classic whatever this says.
+#ifdef _WIN32
+#define BBR_DEFAULT_RENDERER "native"
+#else
+#define BBR_DEFAULT_RENDERER "classic"
+#endif
+
 namespace bbr {
 
 // preference: "auto" (default), "d3d12" or "vulkan"; anything else is auto.
@@ -24,8 +32,8 @@ inline std::string_view ChooseGpuBackend(std::string_view preference, bool d3d12
 
 // Renderer choice. "native" is the Plume renderer (rexgpu-native), the default
 // on Windows, used only on Direct3D 12, when its plugin was built and shipped,
-// and when the last start finished (a start that crashed falls back to classic
-// and saves that). "classic" is the Xenos emulation (rexgpu-xenos), used with
+// and when it has not failed to start several times in a row (see
+// src/startup_guard.h; the saved choice stays "native"). "classic" is the Xenos emulation (rexgpu-xenos), used with
 // Vulkan and on Linux.
 struct RendererChoice {
   std::string_view plugin;  // "xenos" or "native"
@@ -34,11 +42,13 @@ struct RendererChoice {
 // native_problem: empty when the native renderer can run on this PC, otherwise
 // why not (see NativeRendererProblem).
 inline RendererChoice ChooseRenderer(std::string_view preference, std::string_view backend,
-                                     std::string_view native_problem, bool last_start_failed) {
+                                     std::string_view native_problem, bool native_keeps_failing) {
   if (preference != "native") return {"xenos", {}};
   if (backend != "d3d12") return {"xenos", "the native renderer needs Direct3D 12"};
   if (!native_problem.empty()) return {"xenos", native_problem};
-  if (last_start_failed) return {"xenos", "the last start with it did not finish"};
+  if (native_keeps_failing) {
+    return {"xenos", "this version could not start with the native renderer"};
+  }
   return {"native", {}};
 }
 

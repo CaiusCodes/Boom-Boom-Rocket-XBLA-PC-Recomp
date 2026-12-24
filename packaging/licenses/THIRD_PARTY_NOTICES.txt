@@ -24,7 +24,7 @@ and copyright notice.
 
 Tracy Profiler
 --------------
-Component used: TracyClient.dll
+Component used: Tracy client (libTracyClient.so, Linux release)
 License: BSD 3-Clause
 
 See the included LICENSE-Tracy.txt file for the complete copyright notice,

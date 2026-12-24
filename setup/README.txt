@@ -55,9 +55,9 @@ With Direct3D 12 the game draws with Plume, a renderer that draws the game's
 frames directly instead of emulating the Xbox 360's GPU. It needs much less
 of your GPU, above all at Render Scale 2x and 3x. Classic (the Xbox 360 GPU
 emulation) is used with Vulkan and under Proton/Wine (whose own shader
-compiler cannot build Plume's shaders), and the game switches to it by itself,
-and keeps it, if a start with Plume does not finish. To choose it yourself, set
-this in resources/boom_boom_rocket.toml:
+compiler cannot build Plume's shaders), and by itself when three starts with
+Plume in a row do not finish; the next version tries Plume again. Classic is
+much slower on a weak graphics chip. To choose it yourself, set this in resources/boom_boom_rocket.toml:
   bbr_renderer = "classic"     ("native", Plume, is the default)
 
 ASPECT RATIO

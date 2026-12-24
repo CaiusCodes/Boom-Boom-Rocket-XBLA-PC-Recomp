@@ -10,7 +10,7 @@ $stamp=Get-Date -Format 'yyyyMMdd-HHmmss-fff'
 $release=Join-Path $root "out/launcher-build/$stamp/Boom Boom Rocket"
 $resources=Join-Path $release 'resources'
 New-Item -ItemType Directory -Path $resources | Out-Null
-$runtimeFiles=@('boom_boom_rocket.exe','rexruntime.dll','rexgpu-xenos.dll','rexgpu-native.dll','TracyClient.dll')
+$runtimeFiles=@('boom_boom_rocket.exe','rexruntime.dll','rexgpu-xenos.dll','rexgpu-native.dll')
 if(-not ('BbrLauncherGpuAbi' -as [type])){
 Add-Type -TypeDefinition @'
 using System;

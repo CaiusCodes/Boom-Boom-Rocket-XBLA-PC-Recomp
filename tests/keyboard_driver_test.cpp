@@ -4,6 +4,7 @@
 #include "src/rocket_labels.h"
 #include "src/graphics_options.h"
 #include "src/graphics_backend.h"
+#include "src/startup_guard.h"
 #include "src/visualiser_music.h"
 #include "src/title_screen_state.h"
 #include <rex/input/input_system.h>
@@ -210,7 +211,37 @@ int main() {
           bbr::ChooseRenderer("native","d3d12","missing",false).plugin=="xenos" &&
           bbr::ChooseRenderer("native","d3d12","",true).plugin=="xenos" &&
           bbr::ChooseRenderer("native","d3d12","",true).reason.size()>0,
-          "native renderer only on D3D12, when shipped, and not after a failed start");
+          "native renderer only on D3D12, when shipped, and not when it keeps failing");
+    {
+      const auto cache=std::filesystem::temp_directory_path()/"bbr-startup-guard-test";
+      std::filesystem::remove_all(cache);
+      const auto start=[&](bool native) {  // One start of the game, up to its first frame.
+        bbr::boot_completed=false; bbr::boot_frames=0; bbr::boot_native=native;
+        const auto removed=bbr::BeginStartupGuard(cache);
+        const int failed=bbr::NativeStartsFailed("v1");
+        if(native) bbr::SetNativeStartsFailed("v1",failed+1);
+        return std::pair(removed,failed);
+      };
+      const bool first=start(true)==std::pair(std::intmax_t(-1),0);
+      std::filesystem::create_directories(cache/"shaders");
+      std::ofstream(cache/"shaders"/"a.bin")<<"x";
+      bbr::CompleteStartupGuardOnExit();  // Closed before anything was drawn.
+      const auto second=start(true);
+      Check(first && second.first==2 && second.second==1 && !std::filesystem::exists(cache/"shaders"),
+            "a start that did not finish clears the saved shaders and is counted");
+      bbr::boot_frames=30;
+      bbr::CompleteStartupGuardOnExit();
+      Check(start(true)==std::pair(std::intmax_t(-1),0),"closing the game once it draws is not a failed start");
+      start(true); start(true);
+      Check(start(false).second==bbr::kMaxNativeStartFailures && bbr::NativeStartsFailed("v2")==0,
+            "three failed starts in a row stop Plume, for this version only");
+      bbr::CompleteStartupGuard();
+      Check(start(false)==std::pair(std::intmax_t(-1),bbr::kMaxNativeStartFailures),
+            "a good start with classic does not bring Plume back in the same version");
+      std::filesystem::remove_all(cache);
+      Check(!bbr::StartupIsOver(299,4.9) && bbr::StartupIsOver(300,4.9) && bbr::StartupIsOver(60,5.0) &&
+            !bbr::StartupIsOver(29,60.0),"start-up ends after 300 frames, or 5 seconds on a slow PC");
+    }
 #ifdef _WIN32
     Check(bbr::WindowsBuildNumber()>=10240 &&
           bbr::NativeRendererProblem(1)=="it needs Windows 10 version 2004 (build 19041) or later",

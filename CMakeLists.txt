@@ -100,16 +100,12 @@ if(WIN32)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/New-FireworkIcon.ps1"
             -OutputPath "${CMAKE_CURRENT_BINARY_DIR}/game.ico" -Design Game
         DEPENDS tools/New-FireworkIcon.ps1 VERBATIM)
-    find_program(BBR_RC rc)
-    if(NOT BBR_RC)
-        file(GLOB BBR_KIT_RCS "$ENV{ProgramFiles\(x86\)}/Windows Kits/10/bin/*/x64/rc.exe")
-        list(SORT BBR_KIT_RCS COMPARE NATURAL ORDER DESCENDING)
-        list(LENGTH BBR_KIT_RCS BBR_KIT_COUNT)
-        if(BBR_KIT_COUNT EQUAL 0)
-            message(FATAL_ERROR "Windows SDK resource compiler not found; install the Windows SDK or set BBR_RC.")
-        endif()
-        list(GET BBR_KIT_RCS 0 BBR_RC)
+    include(cmake/version_info.cmake)
+    file(STRINGS src/game.rc _bbr_rc_version REGEX "\"FileVersion\"")
+    if(NOT _bbr_rc_version MATCHES "\"${BBR_FILE_VERSION}[^0-9.]")
+        message(FATAL_ERROR "src/game.rc and cmake/version_info.cmake have different versions")
     endif()
+    bbr_find_rc()
     add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/game.res"
         COMMAND "${BBR_RC}" /nologo /i "${CMAKE_CURRENT_BINARY_DIR}"
             /fo "${CMAKE_CURRENT_BINARY_DIR}/game.res" "${CMAKE_CURRENT_SOURCE_DIR}/src/game.rc"

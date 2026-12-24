@@ -13,8 +13,8 @@
 // Before each call both are set from the real time since the last frame, so
 // they last the same at any frame rate (and are unchanged at a steady 60).
 //
-// It also ends the shader cache guard (src/startup_guard.h) once the game has
-// run 300 frames, and keeps the cameras at the 21:9/32:9 wide view when one is
+// It also ends the startup guard (src/startup_guard.h) once the game has run
+// 300 frames, or for 5 seconds on a slow PC, and keeps the cameras at the 21:9/32:9 wide view when one is
 // chosen (src/widescreen.cpp).
 
 #include "generated/default/boom_boom_rocket_init.h"
@@ -37,8 +37,8 @@ namespace {
 constexpr uint32_t kFadeStepAddr = 0x821D4330;
 constexpr uint32_t kFailStepAddr = 0x821A0794;
 constexpr float kFailStepAt60 = 0.01f;
-constexpr uint32_t kFramesUntilStarted = 300;
 
+std::chrono::steady_clock::time_point g_first_frame;
 std::chrono::steady_clock::time_point g_last_frame;
 uint64_t g_frames = 0;
 }  // namespace
@@ -47,12 +47,19 @@ REX_HOOK_RAW(sub_82077100) {
   const auto now = std::chrono::steady_clock::now();
   double dt = 1.0 / 60.0;
   if (g_frames++ > 0) dt = std::chrono::duration<double>(now - g_last_frame).count();
+  if (g_frames == 1) g_first_frame = now;
   g_last_frame = now;
   // Loading, a window drag or a breakpoint must not jump a fade to its end.
   dt = std::clamp(dt, 0.0, 0.1);
   REX_STORE_U32(kFadeStepAddr, std::bit_cast<uint32_t>(float(dt)));
   REX_STORE_U32(kFailStepAddr, std::bit_cast<uint32_t>(kFailStepAt60 * float(dt * 60.0)));
-  if (g_frames == kFramesUntilStarted) bbr::CompleteStartupGuard();
+  if (!bbr::boot_completed.load(std::memory_order_relaxed)) {
+    bbr::boot_frames.store(g_frames, std::memory_order_relaxed);
+    if (bbr::StartupIsOver(g_frames,
+                           std::chrono::duration<double>(now - g_first_frame).count())) {
+      bbr::CompleteStartupGuard();
+    }
+  }
   bbr::ApplyWideView(base);
   __imp__sub_82077100(ctx, base);
 }

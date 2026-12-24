@@ -87,18 +87,14 @@ REXCVAR_DEFINE_STRING(bbr_gpu_backend, "auto", "BBR/Display",
     .allowed({"auto", "d3d12", "vulkan"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
-// Plume is the default where it runs: Windows with Direct3D 12. Elsewhere (the
-// Vulkan API, Proton/Wine, Linux) the game uses classic whatever this says.
-#ifdef _WIN32
-#define BBR_DEFAULT_RENDERER "native"
-#else
-#define BBR_DEFAULT_RENDERER "classic"
-#endif
+// BBR_DEFAULT_RENDERER: src/graphics_backend.h.
 REXCVAR_DEFINE_STRING(bbr_renderer, BBR_DEFAULT_RENDERER, "BBR/Display",
                       "Renderer: native (Plume, Direct3D 12 only; the default on Windows) or "
                       "classic (Xenos emulation; always used with Vulkan, under Proton and on Linux)")
     .allowed({"classic", "native"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+REXCVAR_DEFINE_INT32(bbr_renderer_reset, 0, "BBR/Display",
+                     "1 once a saved classic renderer was set back to the default");
 
 REXCVAR_DEFINE_INT32(bbr_render_scale, bbr::kRenderScaleDefault, "BBR/Display",
                      "Render scale: 0 follows the Resolution setting (720p 1x, 1080p/1440p 2x, "

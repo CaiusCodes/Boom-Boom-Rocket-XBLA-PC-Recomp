@@ -12,6 +12,7 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -225,23 +226,19 @@ class BoomBoomRocketApp : public rex::ReXApp {
   // Called by the native renderer plugin (through BBR_NativeRendererFailed)
   // when Plume cannot start on the presenter's Direct3D 12 device after the
   // startup checks let it through. The renderer cannot be swapped in place, so
-  // this saves bbr_renderer = classic and starts the game again, once. Returns
+  // this starts the game again, once, with classic. bbr_renderer stays native:
+  // the startup guard remembers the failure for this version only. Returns
   // only when it could not restart; the caller then fails as before.
   static void RestartWithClassicRenderer(const char* reason) {
     REXLOG_CAT_ERROR(rex::log::core(), "BBR: the native renderer could not start: {}",
                      reason ? reason : "unknown");
-    BoomBoomRocketApp* app = current_instance_;
     if (GetEnvironmentVariableW(L"BBR_RENDERER_RESTARTED", nullptr, 0) != 0) {
       REXLOG_CAT_ERROR(rex::log::core(), "BBR: already restarted once for this; not again");
       return;
     }
-    if (!app || app->config_path().empty() ||
-        !rex::cvar::SetFlagByName("bbr_renderer", "classic")) {
-      return;
-    }
-    rex::cvar::SaveConfig(app->config_path());
     // A clean hand-over, not a crash: keep the saved shaders.
     bbr::CompleteStartupGuard();
+    bbr::SetNativeStartsFailed(bbr::build_version, bbr::kMaxNativeStartFailures);
     std::wstring command_line = GetCommandLineW();
     std::vector<wchar_t> buffer(command_line.begin(), command_line.end());
     buffer.push_back(L'\0');
@@ -260,7 +257,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
     CloseHandle(process_info.hThread);
     CloseHandle(process_info.hProcess);
     REXLOG_CAT_WARN(rex::log::core(),
-                    "BBR: renderer set to classic (saved); restarting the game");
+                    "BBR: restarting the game with the classic renderer");
     rex::FlushLogging();
     // Other threads (audio, guest) are still running: end the process at once
     // rather than run exit handlers under them.
@@ -497,6 +494,8 @@ class BoomBoomRocketApp : public rex::ReXApp {
   inline static std::string gpu_backend_;
   // Shader files removed by the startup guard this run (-1: none).
   inline static std::intmax_t shader_cache_cleared_ = -1;
+  // One-time setting resets that OnPostSetup still has to save.
+  bool resets_unsaved_ = false;
 
   // Vulkan counterpart of the D3D12 no-tearing VSync patch. The presenter only
   // picks modes the surface lists, in the order immediate, mailbox, FIFO
@@ -857,8 +856,9 @@ class BoomBoomRocketApp : public rex::ReXApp {
         rex::cvar::SetFlagByName("bbr_timing_offset_ms", "0");
       }
       rex::cvar::SetFlagByName("bbr_audio_sync_offset_reset", "1");
-      SavePcSettings();
+      resets_unsaved_ = true;
     }
+    if (std::exchange(resets_unsaved_, false)) SavePcSettings();
     // The config is loaded now: label Player Name's typed-name choice.
     UpdateSavedPlayerNameText(game_data_root());
     UpdateDisplayRefreshText(game_data_root());
@@ -938,8 +938,30 @@ class BoomBoomRocketApp : public rex::ReXApp {
 #endif
       gpu_backend_ = std::string(bbr::ChooseGpuBackend(preference, bbr::D3D12Usable()));
       REXLOG_CAT_INFO(rex::log::core(), "BBR: graphics API {}", gpu_backend_);
+      // Older versions saved classic after any start that did not finish, and
+      // closing a slow PC's game in its first seconds counted as one. Go back
+      // to Plume once; a player who wants classic can set it again. OnPostSetup
+      // saves this: a save before the GPU plugin is loaded would lose that
+      // plugin's settings.
+      if (rex::cvar::GetFlagByName("bbr_renderer_reset") != "1") {
+        if (rex::cvar::GetFlagByName("bbr_renderer") != BBR_DEFAULT_RENDERER) {
+          REXLOG_CAT_INFO(rex::log::core(), "BBR: saved renderer {} reset to {} once",
+                          rex::cvar::GetFlagByName("bbr_renderer"), BBR_DEFAULT_RENDERER);
+          rex::cvar::SetFlagByName("bbr_renderer", BBR_DEFAULT_RENDERER);
+        }
+        rex::cvar::SetFlagByName("bbr_renderer_reset", "1");
+        resets_unsaved_ = true;
+      }
       // Plume renderer (bbr_renderer = native, the default on Windows). A start
-      // that did not finish goes back to classic and saves that choice.
+      // that did not finish tries Plume again (with the saved shaders cleared);
+      // after three in a row, or once Plume has reported that it cannot run,
+      // this version of the game uses classic. The setting is never changed.
+      int native_failures = bbr::NativeStartsFailed(bbr::build_version);
+#ifdef _WIN32
+      if (GetEnvironmentVariableW(L"BBR_RENDERER_RESTARTED", nullptr, 0) != 0) {
+        native_failures = bbr::kMaxNativeStartFailures;
+      }
+#endif
       const std::string renderer = rex::cvar::GetFlagByName("bbr_renderer");
       const bbr::RendererChoice choice = bbr::ChooseRenderer(
           renderer, gpu_backend_,
@@ -947,14 +969,19 @@ class BoomBoomRocketApp : public rex::ReXApp {
               ? bbr::NativeRendererProblem(
                     std::atoi(rex::cvar::GetFlagByName("bbr_test_old_windows").c_str()))
               : std::string_view{},
-          shader_cache_cleared_ >= 0);
+          native_failures >= bbr::kMaxNativeStartFailures);
       config.gpu_plugin = std::string(choice.plugin);
       if (!choice.reason.empty()) {
         REXLOG_CAT_WARN(rex::log::core(), "BBR: classic renderer used: {}", choice.reason);
-        if (shader_cache_cleared_ >= 0 && rex::cvar::SetFlagByName("bbr_renderer", "classic") &&
-            !config_path().empty()) {
-          rex::cvar::SaveConfig(config_path());
+      }
+      if (choice.plugin == "native") {
+        if (native_failures > 0) {
+          REXLOG_CAT_WARN(rex::log::core(),
+                          "BBR: {} start(s) in a row with the native renderer did not finish; "
+                          "trying it again", native_failures);
         }
+        bbr::boot_native.store(true);
+        bbr::SetNativeStartsFailed(bbr::build_version, native_failures + 1);
       }
       REXLOG_CAT_INFO(rex::log::core(), "BBR: renderer {}", config.gpu_plugin);
       config.graphics = rex::system::LoadGpuPlugin(config.gpu_plugin, gpu_backend_);
@@ -1116,7 +1143,14 @@ class BoomBoomRocketApp : public rex::ReXApp {
         "BBR: OnGuestThreadExit");
   }
 
+  bool OnWindowCloseRequested() override {
+    // The window's close path ends the process without OnShutdown.
+    bbr::CompleteStartupGuardOnExit();
+    return true;
+  }
+
   void OnShutdown() override {
+    bbr::CompleteStartupGuardOnExit();
     REXLOG_CAT_INFO(
         rex::log::core(),
         "BBR: OnShutdown");

@@ -140,7 +140,7 @@ Boom Boom Rocket/
     boom_boom_rocket.exe        # internal native runtime
     rexruntime.dll
     rexgpu-xenos.dll            # requires project GPU ABI 2
-    TracyClient.dll
+    rexgpu-native.dll           # Plume; also GPU ABI 2
     defaults.toml
     release-manifest.json      # schema 2; paths relative to launcher directory
     SHA256SUMS.txt
@@ -615,10 +615,15 @@ Test on a PC before a release. The BSD notice for the adapted code is in
 - `src/frame_step.cpp` (`sub_82077100`): the fade step (`0x821D4330`, set once
   to 1/60 by the game) and the fail slow-down step (`0x821A0794`, 0.01 per
   frame) follow the real frame time, so VSync off or a slow PC no longer
-  changes them. After 300 frames it ends the shader cache guard.
+  changes them. After 300 frames (5 seconds on a
+  slow PC) it ends the startup guard.
 - `src/startup_guard.h`: `cache/starting.txt` is written at each start; if it
   is still there next time, `cache/shaders` is deleted (a crash during shader
   translation can save garbage that kills every later start).
+  `cache/plume-starts.txt` counts unfinished starts with Plume in a row; at
+  three, this version uses Classic without changing `bbr_renderer`.
+- `cmake/version_info.cmake`: company, product and version details for the DLLs
+  (`Build-Sdk.ps1` hands it to the SDK). Its version must match `src/game.rc`.
 - `src/intro_skip.cpp` (`sub_820A3FB0`, `sub_820A3DA8`): the UI clock runs 16x
   until the title screen is requested (safety stop after 45 s). Off by
   default and hidden (no menu row) since 2026-11-29 at the owner's request;

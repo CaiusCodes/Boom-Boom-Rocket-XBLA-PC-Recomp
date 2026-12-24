@@ -84,3 +84,4 @@ target_link_libraries(rexgpu-native PRIVATE rex::runtime rex::xxhash d3d12 dxgi 
 find_library(BBR_SNAPPY_LIB snappy PATHS "${BBR_SDK_PREFIX}/lib" NO_DEFAULT_PATH REQUIRED)
 target_link_libraries(rexgpu-native PRIVATE "${BBR_SNAPPY_LIB}")
 bbr_apply_host_isa(rexgpu-native)
+bbr_add_version_info(rexgpu-native "Plume renderer for Boom Boom Rocket")

@@ -33,16 +33,17 @@ foreach($module in @('cli11','libmspack','FFmpeg','tomlplusplus','simde','xxHash
  New-Item -ItemType Directory -Path (Join-Path $source "$relative/.git") | Out-Null
  [IO.File]::WriteAllText((Join-Path $source "$relative/.git/SOURCE-ARCHIVE"),'Pinned source export; not a Git repository.')
 }
-New-Item -ItemType Directory -Path (Join-Path $stage 'tools'),(Join-Path $stage 'patches') | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $stage 'tools'),(Join-Path $stage 'patches'),(Join-Path $stage 'cmake') | Out-Null
 foreach($name in @('Build-Sdk.ps1','Apply-SourcePatches.ps1')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $stage 'tools')}
 Copy-Item -LiteralPath (Join-Path $root 'patches/sdk.json') -Destination (Join-Path $stage 'patches')
+Copy-Item -LiteralPath (Join-Path $root 'cmake/version_info.cmake') -Destination (Join-Path $stage 'cmake')
 Copy-Item -LiteralPath (Join-Path $root 'packaging/DEPENDENCY-SOURCE.txt') -Destination (Join-Path $stage 'README.txt')
 Copy-Item -LiteralPath (Join-Path $root 'packaging/licenses') -Destination (Join-Path $stage 'licenses') -Recurse
 # The developer-only GNU disassembler is not linked into shipped runtime/GPU
 # DLLs, but its source is in this SDK source export and retains GPL notices.
 Copy-Item -LiteralPath (Join-Path $SdkDirectory 'thirdparty/FFmpeg/COPYING.GPLv2') -Destination (Join-Path $stage 'licenses/LICENSE-GNU-disassembler.txt')
 [IO.File]::WriteAllLines((Join-Path $stage 'DEPENDENCY-PINS.txt'),@("ReXGlue $pin")+$pins,[Text.UTF8Encoding]::new($false))
-$files=@('sdk-source','tools','patches','licenses','README.txt','DEPENDENCY-PINS.txt')
+$files=@('sdk-source','tools','patches','cmake','licenses','README.txt','DEPENDENCY-PINS.txt')
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip=[IO.Compression.ZipFile]::Open($Destination,[IO.Compression.ZipArchiveMode]::Create)
 try{
