@@ -1,6 +1,7 @@
 #pragma once
 
 #include "aspect_ratio.h"
+#include "startup_guard.h"
 #include "title_screen_state.h"
 #include <algorithm>
 #include <chrono>
@@ -17,6 +18,9 @@ class BbrTitleVersion final : public rex::ui::ImGuiDialog {
 
  protected:
   void OnDraw(ImGuiIO& io) override {
+    bbr::CountWindowFrame(std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now().time_since_epoch())
+                              .count());
     // Query real SDL devices, not the merged input system (the keyboard is
     // deliberately exposed to the guest as an always-connected virtual pad).
     const auto now = std::chrono::steady_clock::now();

@@ -4,6 +4,7 @@
 #include "src/rocket_labels.h"
 #include "src/graphics_options.h"
 #include "src/graphics_backend.h"
+#include "src/config_keep.h"
 #include "src/startup_guard.h"
 #include "src/visualiser_music.h"
 #include "src/title_screen_state.h"
@@ -217,6 +218,7 @@ int main() {
       std::filesystem::remove_all(cache);
       const auto start=[&](bool native) {  // One start of the game, up to its first frame.
         bbr::boot_completed=false; bbr::boot_frames=0; bbr::boot_native=native;
+        bbr::boot_window_frames=0; bbr::boot_first_window_frame_ms=0;
         const auto removed=bbr::BeginStartupGuard(cache);
         const int failed=bbr::NativeStartsFailed("v1");
         if(native) bbr::SetNativeStartsFailed("v1",failed+1);
@@ -225,12 +227,18 @@ int main() {
       const bool first=start(true)==std::pair(std::intmax_t(-1),0);
       std::filesystem::create_directories(cache/"shaders");
       std::ofstream(cache/"shaders"/"a.bin")<<"x";
-      bbr::CompleteStartupGuardOnExit();  // Closed before anything was drawn.
+      bbr::CompleteStartupGuardOnExit(10000);  // Closed before anything was drawn.
       const auto second=start(true);
       Check(first && second.first==2 && second.second==1 && !std::filesystem::exists(cache/"shaders"),
             "a start that did not finish clears the saved shaders and is counted");
+      for(int i=0;i<200;++i) bbr::CountWindowFrame(1000+i*5);  // 200 window frames in 1 s.
+      bbr::CompleteStartupGuardOnExit(2000);
+      Check(start(true).second==2,"closing the window within 2 s of its first frame is still a failed start");
+      for(int i=0;i<30;++i) bbr::CountWindowFrame(1000+i*100);  // The intro, before the game's frame loop.
+      bbr::CompleteStartupGuardOnExit(3500);
+      Check(start(true)==std::pair(std::intmax_t(-1),0),"closing the game during the intro is not a failed start");
       bbr::boot_frames=30;
-      bbr::CompleteStartupGuardOnExit();
+      bbr::CompleteStartupGuardOnExit(0);
       Check(start(true)==std::pair(std::intmax_t(-1),0),"closing the game once it draws is not a failed start");
       start(true); start(true);
       Check(start(false).second==bbr::kMaxNativeStartFailures && bbr::NativeStartsFailed("v2")==0,
@@ -239,6 +247,12 @@ int main() {
       Check(start(false)==std::pair(std::intmax_t(-1),bbr::kMaxNativeStartFailures),
             "a good start with classic does not bring Plume back in the same version");
       std::filesystem::remove_all(cache);
+      const auto known=[](const std::string& k){return k=="vsync"||k=="bbr_renderer";};
+      Check(bbr::UnknownConfigLines("# c\r\nvsync = true\r\nrender_target_path_d3d12 = \"rtv\"\r\n[t]\r\nbbr_renderer = \"classic\"\r\n",
+                                    "vsync = false\n",known)=="render_target_path_d3d12 = \"rtv\"\n" &&
+            bbr::UnknownConfigLines("x = 1\n","x = 2\n",known).empty() &&
+            bbr::ConfigLineKey("  a_b  = 3")=="a_b" && bbr::ConfigLineKey("# a = 1").empty(),
+            "a config save keeps the other renderer plugin's settings");
       Check(!bbr::StartupIsOver(299,4.9) && bbr::StartupIsOver(300,4.9) && bbr::StartupIsOver(60,5.0) &&
             !bbr::StartupIsOver(29,60.0),"start-up ends after 300 frames, or 5 seconds on a slow PC");
     }

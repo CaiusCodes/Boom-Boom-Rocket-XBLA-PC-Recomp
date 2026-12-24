@@ -38,7 +38,7 @@ did not finish.
 a row. `cache/plume-starts.txt` holds the version and that count; a good start
 with Plume removes it, a new version ignores it, and the setting itself is never
 changed. A start counts as good after 300 frames, after 5 seconds of frames, or
-when the player closes the game once it draws. The first start of a version with
+when the player closes the game once it draws (the intro counts). The first start of a version with
 `bbr_renderer_reset` sets a saved `"classic"` back to the default once, because
 older versions saved it after any unfinished start.
 A Graphics menu row is planned once the Frame Rate row work has landed (both

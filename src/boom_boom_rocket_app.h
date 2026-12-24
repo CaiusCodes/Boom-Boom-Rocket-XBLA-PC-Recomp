@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <cstdint>
 #include <cstring>
@@ -53,6 +54,7 @@
 #include "local_multiplayer.h"
 #include "crash_report.h"
 #include "startup_guard.h"
+#include "config_keep.h"
 #include "test_input.h"
 #include <rex/input/input_system.h>
 #include <rex/thread.h>
@@ -271,8 +273,16 @@ class BoomBoomRocketApp : public rex::ReXApp {
       return;
     }
 
-    // The game's own config file.
+    // The game's own config file, keeping the other renderer plugin's
+    // settings (src/config_keep.h).
+    const std::string before = bbr::ReadTextFile(app->config_path());
     rex::cvar::SaveConfig(app->config_path());
+    const std::string kept = bbr::UnknownConfigLines(
+        before, bbr::ReadTextFile(app->config_path()),
+        [](const std::string& key) { return rex::cvar::GetFlagInfo(key) != nullptr; });
+    if (!kept.empty()) {
+      std::ofstream(app->config_path(), std::ios::binary | std::ios::app) << kept;
+    }
   }
 
   // Turns the saved bbr_aspect_ratio preference and the selected resolution
@@ -1143,14 +1153,19 @@ class BoomBoomRocketApp : public rex::ReXApp {
         "BBR: OnGuestThreadExit");
   }
 
+  static int64_t SteadyMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+  }
   bool OnWindowCloseRequested() override {
     // The window's close path ends the process without OnShutdown.
-    bbr::CompleteStartupGuardOnExit();
+    bbr::CompleteStartupGuardOnExit(SteadyMs());
     return true;
   }
 
   void OnShutdown() override {
-    bbr::CompleteStartupGuardOnExit();
+    bbr::CompleteStartupGuardOnExit(SteadyMs());
     REXLOG_CAT_INFO(
         rex::log::core(),
         "BBR: OnShutdown");

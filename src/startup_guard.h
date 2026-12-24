@@ -27,6 +27,10 @@ inline std::mutex boot_marker_mutex;
 inline std::filesystem::path boot_marker;
 inline std::atomic<bool> boot_completed{false};
 inline std::atomic<uint64_t> boot_frames{0};       // Frames the game has run.
+// Frames the window has drawn (the UI overlay, which also draws during the
+// intro, before the game's own frame loop runs) and when the first was drawn.
+inline std::atomic<uint64_t> boot_window_frames{0};
+inline std::atomic<int64_t> boot_first_window_frame_ms{0};
 inline std::atomic<bool> boot_native{false};       // This start uses Plume.
 
 // After this many unfinished starts with Plume in a row, this version of the
@@ -92,9 +96,20 @@ inline bool StartupIsOver(uint64_t frames, double seconds_since_first_frame) {
   return frames >= 300 || (frames >= 30 && seconds_since_first_frame >= 5.0);
 }
 
+// Called for every frame the window draws.
+inline void CountWindowFrame(int64_t now_ms) {
+  if (boot_window_frames.fetch_add(1, std::memory_order_relaxed) == 0) {
+    boot_first_window_frame_ms.store(now_ms, std::memory_order_relaxed);
+  }
+}
+
 // The player closed the game. Once it was drawing, that is an ordinary exit and
 // not a failed start; closing a window that never drew still counts as one.
-inline void CompleteStartupGuardOnExit() {
-  if (boot_frames.load() >= 30) CompleteStartupGuard();
+// The game's frame loop only starts after the intro, so frames the window drew
+// for 2 seconds count too.
+inline void CompleteStartupGuardOnExit(int64_t now_ms) {
+  const bool window_drew = boot_window_frames.load() >= 30 &&
+                           now_ms - boot_first_window_frame_ms.load() >= 2000;
+  if (boot_frames.load() >= 30 || window_drew) CompleteStartupGuard();
 }
 }  // namespace bbr
