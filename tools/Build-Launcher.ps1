@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$BuildPreset='win-amd64-release',[string]$RuntimeDirectory,[string]$ReleaseVersion='0.9.2')
+param([string]$BuildPreset='win-amd64-release',[string]$RuntimeDirectory,[string]$ReleaseVersion='0.9.3')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 if($BuildPreset -notmatch '^[A-Za-z0-9_-]+$' -or $ReleaseVersion -notmatch '^[A-Za-z0-9._-]+$'){throw 'Invalid build/version.'}
