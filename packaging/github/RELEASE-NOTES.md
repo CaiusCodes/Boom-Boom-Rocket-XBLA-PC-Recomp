@@ -35,6 +35,8 @@ graphics, sound, music or other game data.
   v0.9.3 game libraries load there.
 - Windows 11: unit tests and launcher checks passed. Plume, Classic and the
   older-Windows fallback (simulated) reach the title and exit cleanly.
+- Steam Deck: the native Linux build reaches the title screen. On the emulated
+  CPU it starts, where v0.9.2 crashed at once.
 - Not yet tested on a real PC without AVX2 or on a real older Windows 10.
 - Executables are unsigned.
 
