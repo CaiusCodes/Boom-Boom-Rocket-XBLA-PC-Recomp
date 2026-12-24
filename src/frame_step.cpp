@@ -14,8 +14,8 @@
 // they last the same at any frame rate (and are unchanged at a steady 60).
 //
 // It also ends the startup guard (src/startup_guard.h) once the game has run
-// 300 frames, or for 5 seconds on a slow PC, and keeps the cameras at the 21:9/32:9 wide view when one is
-// chosen (src/widescreen.cpp).
+// 300 frames, or for 5 seconds on a slow PC, and keeps the cameras at the
+// 21:9/32:9 wide view when one is chosen (src/widescreen.cpp).
 
 #include "generated/default/boom_boom_rocket_init.h"
 #include "startup_guard.h"

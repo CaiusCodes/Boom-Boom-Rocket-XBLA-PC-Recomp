@@ -33,8 +33,8 @@ inline std::string_view ChooseGpuBackend(std::string_view preference, bool d3d12
 // Renderer choice. "native" is the Plume renderer (rexgpu-native), the default
 // on Windows, used only on Direct3D 12, when its plugin was built and shipped,
 // and when it has not failed to start several times in a row (see
-// src/startup_guard.h; the saved choice stays "native"). "classic" is the Xenos emulation (rexgpu-xenos), used with
-// Vulkan and on Linux.
+// src/startup_guard.h; the saved choice stays "native"). "classic" is the
+// Xenos emulation (rexgpu-xenos), used with Vulkan and on Linux.
 struct RendererChoice {
   std::string_view plugin;  // "xenos" or "native"
   std::string_view reason;  // why native was not used; empty otherwise

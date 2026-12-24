@@ -75,8 +75,8 @@ inline std::intmax_t BeginStartupGuard(const std::filesystem::path& cache_root) 
 }
 
 // Called from the game's frame loop once start-up is clearly over, and when the
-// player closes the game before that (CompleteStartupGuardOnExit). If this start used Plume, its
-// count of failed starts goes back to 0.
+// player closes the game before that (CompleteStartupGuardOnExit). If this
+// start used Plume, its count of failed starts goes back to 0.
 inline void CompleteStartupGuard() {
   if (boot_completed.exchange(true)) return;
   std::lock_guard<std::mutex> lock(boot_marker_mutex);
