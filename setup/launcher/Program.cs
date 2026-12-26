@@ -9,8 +9,8 @@ using Bbr.Setup;
 [assembly: AssemblyDescription("Portable Boom Boom Rocket launcher and game-file importer")]
 [assembly: AssemblyCompany("CaiusCodes")]
 [assembly: AssemblyProduct("Boom Boom Rocket XBLA PC Recomp")]
-[assembly: AssemblyVersion("0.9.3.0")]
-[assembly: AssemblyFileVersion("0.9.3.0")]
+[assembly: AssemblyVersion("0.9.3.1")]
+[assembly: AssemblyFileVersion("0.9.3.1")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace Bbr.Launcher {
