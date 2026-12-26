@@ -2,6 +2,8 @@
 // the SDK's SharedMemory (which tracks CPU writes with page protection).
 #pragma once
 
+#include <unordered_set>
+
 #include <rex/graphics/shared_memory.h>
 
 #include "../native_renderer.h"
@@ -40,6 +42,8 @@ class NativeSharedMemory final : public rex::graphics::SharedMemory, public Memo
                               bool invalidated_by_gpu);
 
   NativeRenderer* renderer_ = nullptr;
+  // Watches that haven't fired; guarded by the global critical region.
+  std::unordered_set<Watch*> watches_;
 };
 
 }  // namespace bbr::native_gpu

@@ -1,6 +1,7 @@
 #include "native_shared_memory.h"
 
 #include <rex/system/xmemory.h>
+#include <rex/thread/mutex.h>
 
 namespace bbr::native_gpu {
 
@@ -41,19 +42,23 @@ bool NativeSharedMemory::UploadRanges(
 void* NativeSharedMemory::WatchRange(uint32_t start, uint32_t length,
                                      MemoryHost::WatchCallback callback,
                                      void* context, uint64_t argument) {
+  // The watch can fire on a guest thread as soon as it exists.
+  auto global_lock = rex::thread::global_critical_region::AcquireDirect();
   auto* watch = new Watch{this, callback, context, argument, nullptr};
   watch->handle = WatchMemoryRange(start, length, WatchTrampoline, this, watch, 0);
   if (!watch->handle) {
     delete watch;
     return nullptr;
   }
+  watches_.insert(watch);
   return watch;
 }
 
 void NativeSharedMemory::UnwatchRange(void* handle) {
   auto* watch = static_cast<Watch*>(handle);
-  if (!watch) {
-    return;
+  auto global_lock = rex::thread::global_critical_region::AcquireDirect();
+  if (!watches_.erase(watch)) {
+    return;  // Fired already.
   }
   UnwatchMemoryRange(watch->handle);
   delete watch;
@@ -64,6 +69,7 @@ void NativeSharedMemory::WatchTrampoline(const std::unique_lock<std::recursive_m
                                          bool invalidated_by_gpu) {
   // The SDK cancels the watch after calling back.
   auto* watch = static_cast<Watch*>(data);
+  watch->owner->watches_.erase(watch);
   watch->callback(watch->context, watch->argument);
   delete watch;
 }

@@ -38,8 +38,34 @@ class TestMemory final : public MemoryHost {
   void RequestRange(uint32_t start, uint32_t length) override {
     renderer->UploadGuestMemory(start, length);
   }
-  void* WatchRange(uint32_t, uint32_t, WatchCallback, void*, uint64_t) override { return nullptr; }
-  void UnwatchRange(void*) override {}
+  void* WatchRange(uint32_t start, uint32_t length, WatchCallback callback, void* context,
+                   uint64_t argument) override {
+    if (!watching) return nullptr;
+    watches_.push_back({start, length, callback, context, argument, ++last_watch_});
+    return reinterpret_cast<void*>(last_watch_);
+  }
+  void UnwatchRange(void* handle) override {
+    std::erase_if(watches_, [&](const Watch& w) { return w.id == uintptr_t(handle); });
+  }
+  // What the page protection does when the guest writes.
+  void GuestWrote(uint32_t start, uint32_t length) {
+    auto fired = watches_;
+    std::erase_if(watches_, [&](const Watch& w) {
+      return start < w.start + w.length && w.start < start + length;
+    });
+    for (const Watch& w : fired) {
+      if (start < w.start + w.length && w.start < start + length) w.callback(w.context, w.argument);
+    }
+  }
+  void WriteIndex(uint32_t address, uint32_t index, bool wide, uint32_t value) {
+    if (wide) {
+      WriteBE32(address + index * 4, value);
+    } else {
+      memory_[address + index * 2] = uint8_t(value >> 8);
+      memory_[address + index * 2 + 1] = uint8_t(value);
+    }
+  }
+  bool watching = false;
 
   uint8_t* data() { return memory_.data(); }
   void WriteBE32(uint32_t address, uint32_t value) {
@@ -57,6 +83,15 @@ class TestMemory final : public MemoryHost {
   NativeRenderer* renderer = nullptr;
 
  private:
+  struct Watch {
+    uint32_t start, length;
+    WatchCallback callback;
+    void* context;
+    uint64_t argument;
+    uintptr_t id;
+  };
+  std::vector<Watch> watches_;
+  uintptr_t last_watch_ = 0;
   std::vector<uint8_t> memory_;
 };
 
@@ -491,6 +526,178 @@ int main(int argc, char** argv) {
       ok &= CheckPixel(rgba, fb_width, (i % 4 * 320 + 160) * scale, (i / 4 * 240 + 120) * scale,
                        cases[i].expected, 2, cases[i].what);
     }
+  }
+
+  // Frame 6: longer index lists, which become host index buffers. The same
+  // grid of 8x8 cells drawn as a list, a strip, quads and a fan, with 16-bit
+  // and 32-bit indices; then again with rewritten indices.
+  const uint32_t kMeshIndices = 0x00500000;
+  auto draw_mesh = [&](uint32_t which, uint32_t first_vertex, bool flip) {
+    struct Mesh {
+      xenos::PrimitiveType type;
+      bool wide;
+    };
+    static const Mesh meshes[4] = {{xenos::PrimitiveType::kTriangleList, false},
+                                   {xenos::PrimitiveType::kTriangleStrip, true},
+                                   {xenos::PrimitiveType::kQuadList, false},
+                                   {xenos::PrimitiveType::kTriangleFan, true}};
+    const Mesh& m = meshes[which];
+    const uint32_t base = kMeshIndices + which * 0x10000;
+    std::vector<uint32_t> list;
+    auto v = [&](uint32_t x, uint32_t y) { return y * 9 + x; };
+    for (uint32_t y = 0; y < 8; ++y) {
+      for (uint32_t x = 0; x < 8; ++x) {
+        if (flip && ((x ^ y) & 1)) continue;  // a checkerboard
+        const uint32_t a = v(x, y), b = v(x + 1, y), c = v(x + 1, y + 1), d = v(x, y + 1);
+        switch (m.type) {
+          case xenos::PrimitiveType::kTriangleList:
+            for (uint32_t i : {a, b, c, a, c, d}) list.push_back(i);
+            break;
+          case xenos::PrimitiveType::kTriangleStrip:
+            for (uint32_t i : {a, a, b, d, c, c}) list.push_back(i);
+            break;
+          case xenos::PrimitiveType::kQuadList:
+            for (uint32_t i : {a, b, c, d}) list.push_back(i);
+            break;
+          default:
+            break;
+        }
+      }
+    }
+    if (m.type == xenos::PrimitiveType::kTriangleFan) {
+      // Round the edge from the middle; half of it when flipped.
+      list.push_back(v(4, 4));
+      for (uint32_t turn = 0; turn < 2; ++turn) {
+        for (uint32_t i = 0; i < 8; ++i) list.push_back(v(i, 0));
+        for (uint32_t i = 0; i < 8; ++i) list.push_back(v(8, i));
+        if (flip) continue;
+        for (uint32_t i = 8; i > 0; --i) list.push_back(v(i, 8));
+        for (uint32_t i = 8; i > 0; --i) list.push_back(v(0, i));
+      }
+    }
+    // The count is part of what identifies a list: keep it.
+    static const uint32_t counts[4] = {384, 384, 256, 65};
+    const uint32_t count = counts[which];
+    list.resize(count, list.back());
+    for (uint32_t i = 0; i < count; ++i) memory.WriteIndex(base, i, m.wide, list[i]);
+    memory.GuestWrote(base, count * (m.wide ? 4 : 2));
+    SetupBaseState(*regs);
+    SetVertexFetch(*regs, 0, kVertices + first_vertex * 28, 81 * 7);
+    for (int i = 0; i < 4; ++i) SetFloat(*regs, XE_GPU_REG_SHADER_CONSTANT_256_X + i, 1.0f);
+    NativeRenderer::IndexInfo index_info{
+        m.wide ? xenos::IndexFormat::kInt32 : xenos::IndexFormat::kInt16,
+        m.wide ? xenos::Endian::k8in32 : xenos::Endian::k8in16, base};
+    // Twice: converted, then reused.
+    ok &= renderer.Draw(*regs, vs.get(), ps_color.get(), m.type, count, &index_info);
+    ok &= renderer.Draw(*regs, vs.get(), ps_color.get(), m.type, count, &index_info);
+  };
+  auto finish_frame = [&](const char* name) {
+    SetupBaseState(*regs);
+    SetupResolve(*regs, memory, kRect, kFrontbuffer, false, 0);
+    ok &= renderer.Resolve(*regs);
+    fb = renderer.GetFrontbuffer(kFrontbuffer, &fb_width, &fb_height);
+    renderer.ReadbackTexture(fb, fb_width, fb_height, plume::RenderFormat::R8G8B8A8_UNORM, rgba);
+    WritePpm(out_dir / name, rgba, fb_width, fb_height);
+  };
+  for (uint32_t pass = 0; pass < 3; ++pass) {
+    // Pass 0 compares the indices every time, 1 and 2 rely on the watches.
+    memory.watching = pass != 0;
+    const bool flip = pass == 1;
+    const uint32_t converted = renderer.stats().index_buffers_converted;
+    SetupBaseState(*regs);
+    SetupResolve(*regs, memory, kRect, kFrontbuffer, true, 0xFF400000);
+    renderer.Resolve(*regs);
+    for (uint32_t which = 0; which < 4; ++which) {
+      const uint32_t first = 1024 + which * 81;
+      for (uint32_t i = 0; i < 81; ++i) {
+        const float x = -0.95f + float(which) * 0.5f + float(i % 9) * 0.05f;
+        const float y = 0.8f - float(i / 9) * 0.2f;
+        write_vertex(first + i, x, y, 0xFF000000 | (i % 9 * 31) | ((i / 9 * 31) << 8), 0.0f, 0.0f);
+      }
+      draw_mesh(which, first, flip);
+    }
+    const std::string name = "frame6_meshes" + std::to_string(pass) + ".ppm";
+    finish_frame(name.c_str());
+    std::printf("frame 6 (index buffers), pass %u:\n", pass);
+    const uint8_t background[4] = {0, 0, 64, 255};
+    for (uint32_t which = 0; which < 4; ++which) {
+      // The middle of cell (1, 0) and of cell (6, 7).
+      const uint32_t x0 = uint32_t((0.05f + float(which) * 0.5f + 0.075f) * 640.0f);
+      const uint32_t x1 = uint32_t((0.05f + float(which) * 0.5f + 0.325f) * 640.0f);
+      const uint8_t first_cell[4] = {46, 15, 0, 255}, last_cell[4] = {201, 232, 0, 255};
+      const bool fan = which == 3;
+      const uint8_t fan_first[4] = {46, 15, 0, 255};
+      ok &= CheckPixel(rgba, fb_width, x0 * scale, 108 * scale,
+                       flip && !fan ? background : fan ? fan_first : first_cell, 4, "cell (1, 0)");
+      ok &= CheckPixel(rgba, fb_width, x1 * scale, 612 * scale, flip ? background : last_cell, 4,
+                       "cell (6, 7)");
+    }
+    const uint32_t now = renderer.stats().index_buffers_converted - converted;
+    std::printf("  %u lists converted, want 4: %s\n", now, now == 4 ? "ok" : "WRONG");
+    ok &= now == 4;
+  }
+
+  // Frame 7: surfaces of different widths over the same EDRAM. Clearing one
+  // clears the others, whether or not they are used in between.
+  {
+    const uint32_t kSmall = 0x02000000;
+    auto small_surface = [&] {
+      (*regs)[XE_GPU_REG_RB_SURFACE_INFO] = 640;
+      (*regs)[XE_GPU_REG_PA_SC_WINDOW_SCISSOR_BR] = 640 | (720 << 16);
+    };
+    auto quad = [&](uint32_t first, float x0, float y0, float x1, float y1, uint32_t color,
+                    bool small) {
+      write_vertex(first + 0, x0, y0, color, 0.0f, 0.0f);
+      write_vertex(first + 1, x1, y0, color, 1.0f, 0.0f);
+      write_vertex(first + 2, x0, y1, color, 0.0f, 1.0f);
+      write_vertex(first + 3, x1, y1, color, 1.0f, 1.0f);
+      SetupBaseState(*regs);
+      if (small) small_surface();
+      SetVertexFetch(*regs, 0, kVertices + first * 28, 4 * 7);
+      for (int i = 0; i < 4; ++i) SetFloat(*regs, XE_GPU_REG_SHADER_CONSTANT_256_X + i, 1.0f);
+      ok &= renderer.Draw(*regs, vs.get(), ps_color.get(), xenos::PrimitiveType::kTriangleStrip, 4,
+                          nullptr);
+    };
+    auto resolve = [&](bool small, uint32_t dest, bool clear, uint32_t color, float height) {
+      SetupBaseState(*regs);
+      SetupResolve(*regs, memory, kRect, dest, clear, color);
+      if (small) {
+        small_surface();
+        (*regs)[XE_GPU_REG_RB_COPY_DEST_PITCH] = 640 | (720u << 16);
+        memory.WriteBEFloat(kRect + 8, 640.0f);
+        memory.WriteBEFloat(kRect + 16, 640.0f);
+      }
+      memory.WriteBEFloat(kRect + 20, height);
+      ok &= renderer.Resolve(*regs);
+    };
+    auto check = [&](uint32_t address, const char* name) {
+      fb = renderer.GetFrontbuffer(address, &fb_width, &fb_height);
+      renderer.ReadbackTexture(fb, fb_width, fb_height, plume::RenderFormat::R8G8B8A8_UNORM, rgba);
+      WritePpm(out_dir / name, rgba, fb_width, fb_height);
+    };
+    std::printf("frame 7 (surfaces sharing EDRAM):\n");
+    // Make both surfaces exist, then clear the first 160 rows of the large one
+    // to green: rows 0-319 of the small one.
+    quad(1400, -1.0f, 1.0f, 1.0f, -1.0f, 0xFF0000FF, true);   // small: all red (left half drawn)
+    quad(1404, -1.0f, 1.0f, 1.0f, -1.0f, 0xFFFF0000, false);  // large: all blue
+    resolve(false, kFrontbuffer, true, 0xFF00FF00, 160.0f);
+    // Then its first 80 rows to white, and draw in the small one.
+    resolve(false, kFrontbuffer, true, 0xFFFFFFFF, 80.0f);
+    quad(1408, -1.0f, 1.0f, -0.75f, 0.75f, 0xFF000000, true);  // black: 160x90
+    resolve(true, kSmall, false, 0, 720.0f);
+    check(kSmall, "frame7_small.ppm");
+    const uint8_t black[4] = {0, 0, 0, 255}, white[4] = {255, 255, 255, 255};
+    const uint8_t green[4] = {0, 255, 0, 255}, red[4] = {255, 0, 0, 255};
+    const uint8_t blue[4] = {0, 0, 255, 255};
+    ok &= CheckPixel(rgba, fb_width, 80 * scale, 40 * scale, black, 2, "drawn after the clears");
+    ok &= CheckPixel(rgba, fb_width, 400 * scale, 100 * scale, white, 2, "second clear");
+    ok &= CheckPixel(rgba, fb_width, 400 * scale, 250 * scale, green, 2, "first clear");
+    ok &= CheckPixel(rgba, fb_width, 400 * scale, 500 * scale, red, 2, "never cleared");
+    resolve(false, kFrontbuffer, false, 0, 720.0f);
+    check(kFrontbuffer, "frame7_large.ppm");
+    ok &= CheckPixel(rgba, fb_width, 900 * scale, 40 * scale, white, 2, "large: second clear");
+    ok &= CheckPixel(rgba, fb_width, 900 * scale, 120 * scale, green, 2, "large: first clear");
+    ok &= CheckPixel(rgba, fb_width, 900 * scale, 400 * scale, blue, 2, "large: never cleared");
   }
 
   const auto& s = renderer.stats();

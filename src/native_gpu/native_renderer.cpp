@@ -458,7 +458,13 @@ void NativeRenderer::Shutdown() {
       memory_host_->UnwatchRange(t->watch);
     }
   }
+  for (auto& [key, cached] : indices_) {
+    if (cached->watched) {
+      memory_host_->UnwatchRange(cached->watch);
+    }
+  }
   textures_.clear();
+  indices_.clear();
   resolved_.clear();
   framebuffers_.clear();
   render_targets_.clear();
@@ -512,6 +518,7 @@ void NativeRenderer::BeginRecording() {
   s.command_list->setGraphicsDescriptorSet(volume_set_.get(), kSetVolumeTextures);
   current_framebuffer_ = nullptr;
   current_pipeline_ = nullptr;
+  current_index_format_ = RenderFormat::UNKNOWN;
   recording_ = true;
 }
 
@@ -541,6 +548,7 @@ void NativeRenderer::Submit(bool wait) {
     return;
   }
   FlushMemoryUploads();
+  FlushIndexUploads();
   FrameSlot& s = slot();
   // Leave resolved textures readable for the presenter and the next frame.
   for (auto& [address, r] : resolved_) {
@@ -878,6 +886,7 @@ NativeRenderer::RenderTarget* NativeRenderer::GetRenderTarget(uint32_t edram_bas
   // Growing: keep what was drawn so far.
   if (it != render_targets_.end()) {
     RenderTarget* old = it->second.get();
+    rt->pending_clears = std::move(old->pending_clears);
     TransitionTexture(old->texture.get(), &old->layout, RenderTextureLayout::COPY_SOURCE);
     TransitionTexture(rt->texture.get(), &rt->layout, RenderTextureLayout::COPY_DEST);
     if (!is_depth) {
@@ -1107,7 +1116,16 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
   std::memcpy(&words[draw_word::kAlphaRef], &regs[XE_GPU_REG_RB_ALPHA_REF], 4);
 
   uint32_t index_size = 0;
-  if (index_info) {
+  const CachedIndices* host_indices = nullptr;
+  if (index_info && variant == VertexShaderVariant::kNormal) {
+    host_indices = GetHostIndices(*index_info, index_count, remap,
+                                  topology == plume::RenderPrimitiveTopology::TRIANGLE_STRIP ||
+                                      topology == plume::RenderPrimitiveTopology::LINE_STRIP);
+  }
+  if (host_indices) {
+    // The host reads the indices and does the remap: SV_VertexID is the index.
+    words[draw_word::kIndexInfo] = 0;
+  } else if (index_info) {
     index_size = index_info->format == xenos::IndexFormat::kInt32 ? 4 : 2;
     words[draw_word::kIndexInfo] = (index_size == 4 ? 2u : 1u) |
                                    (uint32_t(index_info->endianness) << 4) |
@@ -1388,6 +1406,7 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
 
   // Record.
   FlushMemoryUploads();
+  FlushIndexUploads();
   FlushTextureUploads();
   BindFramebuffer(colors, color_count, depth);
   auto* cl = slot().command_list.get();
@@ -1411,6 +1430,16 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
                          int32_t(std::min((scissor.offset[0] + scissor.extent[0]) * resolution_scale_, rt_width)),
                          int32_t(std::min((scissor.offset[1] + scissor.extent[1]) * resolution_scale_, rt_height)));
   cl->setScissors(rect);
+  {
+    // Nothing outside the viewport is drawn, and the scissor is often left at
+    // the whole surface.
+    const int32_t top = std::max(rect.top, int32_t(viewport_info.xy_offset[1]));
+    const int32_t bottom = int32_t(std::min(
+        int64_t(rect.bottom), int64_t(viewport_info.xy_offset[1]) + viewport_info.xy_extent[1]));
+    for (uint32_t i = 0; i < color_count; ++i) {
+      FlushClears(colors[i], top, bottom, i);
+    }
+  }
   if (TraceThisFrame()) {
     auto depth_info = regs.Get<reg::RB_DEPTH_INFO>();
     std::fprintf(stderr,
@@ -1443,7 +1472,12 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
                    polygon_offset_scale * xenos::kPolygonOffsetScaleSubpixelUnit *
                        float(resolution_scale_));
   SetDrawConstants(push);
-  cl->drawInstanced(host_vertex_count, 1, 0, 0);
+  if (host_indices) {
+    BindIndexBuffer(host_indices->format);
+    cl->drawIndexedInstanced(host_vertex_count, 1, host_indices->first, 0, 0);
+  } else {
+    cl->drawInstanced(host_vertex_count, 1, 0, 0);
+  }
   for (uint32_t i = 0; i < color_count; ++i) {
     colors[i]->written = true;
   }
@@ -1544,11 +1578,7 @@ void NativeRenderer::ApplyDepthOnlyDrawToColor(const RegisterFile& regs, Shader*
     if (rect.left >= rect.right || rect.top >= rect.bottom) {
       continue;
     }
-    BeginRecording();
-    RenderTarget* rts[1] = {rt};
-    BindFramebuffer(rts, 1, nullptr);
-    slot().command_list->clearColor(
-        0, ClearColorFor(xenos::ColorRenderTargetFormat(rt->guest_format), value), &rect, 1);
+    AddClear(rt, rect, ClearColorFor(xenos::ColorRenderTargetFormat(rt->guest_format), value));
   }
 }
 
@@ -1695,6 +1725,10 @@ bool NativeRenderer::Resolve(const RegisterFile& regs) {
         }
         // (Source and destination coordinates are the same, apart from the
         // 4x MSAA width; words 3-4, the offset, stay 0.)
+        if (!source->pending_clears.empty()) {
+          BindFramebuffer(&source, 1, nullptr);
+          FlushClears(source, source_rect.top, source_rect.bottom, 0);
+        }
         TransitionTexture(source->texture.get(), &source->layout, RenderTextureLayout::SHADER_READ);
         TransitionTexture(dest->texture.get(), &dest->layout, RenderTextureLayout::COLOR_WRITE);
         BlitResolve(dest, host_rect, offset);
@@ -1707,16 +1741,13 @@ bool NativeRenderer::Resolve(const RegisterFile& regs) {
   }
 
   // Clear.
-  auto* cl = slot().command_list.get();
   if (copy_control.color_clear_enable && !is_depth) {
     auto color_info = regs.Get<reg::RB_COLOR_INFO>(
         reg::RB_COLOR_INFO::rt_register_indices[copy_control.copy_src_select & 3]);
     uint64_t value = regs[XE_GPU_REG_RB_COLOR_CLEAR] |
                      (uint64_t(regs[XE_GPU_REG_RB_COLOR_CLEAR_LO]) << 32);
     plume::RenderColor color = ClearColorFor(xenos::ColorRenderTargetFormat(color_info.color_format), value);
-    RenderTarget* rts[1] = {source};
-    BindFramebuffer(rts, 1, nullptr);
-    cl->clearColor(0, color, &source_rect, 1);
+    AddClear(source, source_rect, color);
     if (x0 == 0 && uint32_t(x1) >= pitch) {
       ClearAliasedColorTargets(source, uint32_t(y0), uint32_t(y1), surface_info.msaa_samples,
                                value);
@@ -1737,7 +1768,7 @@ bool NativeRenderer::Resolve(const RegisterFile& regs) {
       depth_value = float(value >> 8) * (1.0f / 16777215.0f);
     }
     BindFramebuffer(nullptr, 0, depth);
-    cl->clearDepthStencil(true, true, depth_value, value & 0xFF, &source_rect, 1);
+    slot().command_list->clearDepthStencil(true, true, depth_value, value & 0xFF, &source_rect, 1);
   }
   return true;
 }
@@ -1758,7 +1789,6 @@ void NativeRenderer::ClearAliasedColorTargets(RenderTarget* source, uint32_t y0,
   uint32_t first = source->edram_base + y0 / source_rows_per_tile * source_tpr;
   uint32_t end = source->edram_base +
                  (y1 + source_rows_per_tile - 1) / source_rows_per_tile * source_tpr;
-  auto* cl = slot().command_list.get();
   for (auto& [key, other_ptr] : render_targets_) {
     RenderTarget* other = other_ptr.get();
     if (other == source || other->is_depth || !other->texture) {
@@ -1779,11 +1809,53 @@ void NativeRenderer::ClearAliasedColorTargets(RenderTarget* source, uint32_t y0,
     }
     plume::RenderRect rect(0, int32_t(row0 * resolution_scale_), int32_t(other->width),
                            int32_t(row1 * resolution_scale_));
-    RenderTarget* rts[1] = {other};
-    BindFramebuffer(rts, 1, nullptr);
-    cl->clearColor(0, ClearColorFor(xenos::ColorRenderTargetFormat(other->guest_format), value),
-                   &rect, 1);
+    AddClear(other, rect, ClearColorFor(xenos::ColorRenderTargetFormat(other->guest_format), value));
   }
+}
+
+void NativeRenderer::AddClear(RenderTarget* target, const plume::RenderRect& rect,
+                              const plume::RenderColor& color) {
+  auto& clears = target->pending_clears;
+  // What this one covers never has to be recorded.
+  std::erase_if(clears, [&](const RenderTarget::PendingClear& c) {
+    return c.rect.left >= rect.left && c.rect.right <= rect.right && c.rect.top >= rect.top &&
+           c.rect.bottom <= rect.bottom;
+  });
+  constexpr size_t kMaxPendingClears = 32;
+  if (clears.size() >= kMaxPendingClears) {
+    BeginRecording();
+    BindFramebuffer(&target, 1, nullptr);
+    FlushClears(target, 0, int32_t(target->height), 0);
+  }
+  clears.push_back({rect, color});
+}
+
+void NativeRenderer::FlushClears(RenderTarget* target, int32_t top, int32_t bottom,
+                                 uint32_t attachment) {
+  if (target->pending_clears.empty() || top >= bottom) {
+    return;
+  }
+  // Every clear is split at the same rows, so the order still holds for what
+  // stays behind.
+  std::vector<RenderTarget::PendingClear> rest;
+  for (const RenderTarget::PendingClear& c : target->pending_clears) {
+    plume::RenderRect rect = c.rect;
+    rect.top = std::max(rect.top, top);
+    rect.bottom = std::min(rect.bottom, bottom);
+    if (rect.top >= rect.bottom) {
+      rest.push_back(c);
+      continue;
+    }
+    slot().command_list->clearColor(attachment, c.color, &rect, 1);
+    if (c.rect.top < rect.top) {
+      rest.push_back({plume::RenderRect(c.rect.left, c.rect.top, c.rect.right, rect.top), c.color});
+    }
+    if (c.rect.bottom > rect.bottom) {
+      rest.push_back(
+          {plume::RenderRect(c.rect.left, rect.bottom, c.rect.right, c.rect.bottom), c.color});
+    }
+  }
+  target->pending_clears = std::move(rest);
 }
 
 plume::RenderColor ClearColorFor(xenos::ColorRenderTargetFormat format, uint64_t value) {

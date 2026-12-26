@@ -1,7 +1,7 @@
-// Boom Boom Rocket native renderer: types shared by native_renderer.cpp and
-// native_textures.cpp.
+// Boom Boom Rocket native renderer: types shared by its source files.
 #pragma once
 
+#include <atomic>
 #include <cstring>
 #include <map>
 
@@ -39,6 +39,15 @@ struct NativeRenderer::RenderTarget {
   uint32_t texture_index = 0;
   std::unique_ptr<plume::RenderTextureView> view;
   bool written = false;
+  // Clears that haven't been recorded yet, oldest first. Several surfaces share
+  // EDRAM, so most clears of a surface are followed by another one before
+  // anything uses it: they are recorded when they are first needed, and only
+  // for the rows that are.
+  struct PendingClear {
+    plume::RenderRect rect;
+    plume::RenderColor color;
+  };
+  std::vector<PendingClear> pending_clears;
 };
 
 struct NativeRenderer::ResolvedTexture {
@@ -87,6 +96,21 @@ struct NativeRenderer::CachedTexture {
   bool signed_data = false;
   bool gamma = false;
   bool volume = false;  // texture_index is in the Texture3D array
+};
+
+// A guest index list converted to a range of the host index buffer.
+struct NativeRenderer::CachedIndices {
+  // Cleared by the memory host (on any thread) when the guest writes to them.
+  std::atomic<bool> watched{false};
+  void* watch = nullptr;
+  uint64_t hash = 0;          // of the guest data
+  uint32_t generation = 0;    // of the host index buffer; 0 is never current
+  uint32_t offset = 0;        // bytes
+  uint32_t size = 0;          // bytes set aside at the offset
+  uint32_t first = 0;         // indices
+  uint32_t rewrites = 0;
+  plume::RenderFormat format = plume::RenderFormat::UNKNOWN;
+  bool usable = false;
 };
 
 struct NativeRenderer::FrameSlot {

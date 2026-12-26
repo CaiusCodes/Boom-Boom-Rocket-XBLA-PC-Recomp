@@ -32,6 +32,13 @@ did not finish.
 - No EDRAM: render targets are host textures keyed by EDRAM base and format; a
   resolve is a texture copy to a texture keyed by its guest address, and later
   texture fetches from that address use it directly.
+- Surfaces share EDRAM, so clearing one on the Xenos clears the others over the
+  same tiles. Those clears are kept per render target and recorded when a draw
+  or resolve needs the rows; most are replaced by a later clear before that.
+- Index lists of 48 or more indices become host index buffers
+  (`src/native_gpu/native_indices.cpp`), so the GPU shades a shared vertex once.
+  They are converted again when the guest changes them. Shorter lists, lists
+  rewritten all the time, rectangles and points are read by the vertex shader.
 - Guest textures are decoded on the CPU (untiling, endian swap, format
   conversion, BC1-5) and re-uploaded when the game writes to them.
 - Plume shares the SDK's D3D12 device and direct queue (patch in
@@ -64,8 +71,9 @@ cmake --preset win-amd64-release -DBBR_NATIVE_RENDERER=ON
 
 Works (tested in the cloud on Linux, software Vulkan, at 1x and 3x):
 hand-built frames with a triangle, a tiled checkerboard texture on a
-triangle strip, additive point sprites, an indexed quad list and the draw state
-compiled into pixel shaders, with resolves and clears (`src/native_gpu/tests/renderer_test.cpp`).
+triangle strip, additive point sprites, an indexed quad list, the draw state
+compiled into pixel shaders, indexed meshes and surfaces sharing EDRAM, with
+resolves and clears (`src/native_gpu/tests/renderer_test.cpp`).
 
 Untested: everything on Windows/Direct3D 12 and the real game. The Windows
 files were compile-checked only.

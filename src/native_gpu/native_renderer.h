@@ -66,6 +66,7 @@ struct NativeRendererStats {
   uint32_t pipelines_created = 0;
   uint32_t shaders_compiled = 0;
   uint32_t textures_uploaded = 0;
+  uint32_t index_buffers_converted = 0;
   uint64_t bytes_uploaded = 0;
 };
 
@@ -122,6 +123,7 @@ class NativeRenderer {
   struct RenderTarget;
   struct ResolvedTexture;
   struct CachedTexture;
+  struct CachedIndices;
   struct FrameSlot;
   struct ShaderEntry;
   struct PipelineKey;
@@ -163,8 +165,23 @@ class NativeRenderer {
   void BlitResolve(ResolvedTexture* dest, const plume::RenderRect& rect, uint32_t constants_offset);
   void ApplyDepthOnlyDrawToColor(const rex::graphics::RegisterFile& regs,
                                  rex::graphics::Shader* vertex_shader);
+  // Clears of color targets, recorded when something needs the result.
+  void AddClear(RenderTarget* target, const plume::RenderRect& rect,
+                const plume::RenderColor& color);
+  // Records the clears of rows [top, bottom) of a target that is bound as the
+  // given attachment.
+  void FlushClears(RenderTarget* target, int32_t top, int32_t bottom, uint32_t attachment);
   void ClearAliasedColorTargets(RenderTarget* source, uint32_t y0, uint32_t y1,
                                 rex::graphics::xenos::MsaaSamples msaa, uint64_t value);
+
+  // Index buffers (native_indices.cpp).
+  // The host index buffer for a guest index list, expanded to what the vertex
+  // remap asks for, or nullptr if the vertex shader has to read the indices.
+  const CachedIndices* GetHostIndices(const IndexInfo& info, uint32_t index_count,
+                                      VertexRemap remap, bool is_strip);
+  void FlushIndexUploads();
+  void BindIndexBuffer(plume::RenderFormat format);
+  static void IndexWatchCallback(void* context, uint64_t argument);
 
   // Textures (native_textures.cpp).
   // Returns an index in the Texture2D array, or with *volume_out set, in the
@@ -220,6 +237,14 @@ class NativeRenderer {
   std::unordered_map<uint32_t, std::unique_ptr<ResolvedTexture>> resolved_;
   std::unordered_map<uint64_t, std::unique_ptr<CachedTexture>> textures_;
   std::vector<CachedTexture*> textures_to_upload_;
+
+  std::unique_ptr<plume::RenderBuffer> index_buffer_;
+  uint32_t index_buffer_used_ = 0;
+  uint32_t index_generation_ = 1;  // counts how often the buffer was full
+  plume::RenderFormat current_index_format_ = plume::RenderFormat::UNKNOWN;
+  std::unordered_map<uint64_t, std::unique_ptr<CachedIndices>> indices_;
+  std::vector<PendingCopy> pending_index_copies_;
+  std::vector<uint32_t> index_scratch_;
 
   // Resolve blit (format conversion and exp bias), native_renderer.cpp.
   std::unique_ptr<plume::RenderShader> blit_vs_;
