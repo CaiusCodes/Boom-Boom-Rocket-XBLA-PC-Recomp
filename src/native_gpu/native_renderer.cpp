@@ -61,6 +61,11 @@ namespace {
 
 constexpr RenderFormat kDepthFormat = RenderFormat::D32_FLOAT_S8_UINT;
 constexpr uint32_t kPoolSize = 32u << 20;
+// The most one draw takes from the pool: DrawInfo and 256 float4 constants for
+// each of the two shaders.
+constexpr uint32_t kMaxDrawConstants =
+    (draw_word::kCount * 4 + kConstantAlignment - 1) / kConstantAlignment * kConstantAlignment +
+    2 * 256 * 16;
 constexpr uint32_t kStagingChunkSize = 64u << 20;
 
 plume::RenderComparisonFunction ToHost(xenos::CompareFunction f) {
@@ -158,6 +163,12 @@ plume::RenderBlendOperation ToHost(xenos::BlendOp op) {
 }
 
 uint32_t AlignUp(uint32_t v, uint32_t a) { return (v + a - 1) / a * a; }
+
+bool IsFloatFormat(RenderFormat format) {
+  return format == RenderFormat::R16G16B16A16_FLOAT || format == RenderFormat::R16G16_FLOAT ||
+         format == RenderFormat::R16_FLOAT || format == RenderFormat::R32G32_FLOAT ||
+         format == RenderFormat::R32_FLOAT;
+}
 
 void AnalyzeShader(Shader* shader) {
   if (!shader->is_ucode_analyzed()) {
@@ -1067,11 +1078,9 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
   // writes e.g. only RT1. (Shaders writing several targets with gaps are
   // rare; they write to the first color_count attachments.)
 
-  // Draw constants.
-  uint32_t draw_offset;
-  uint32_t* words =
-      reinterpret_cast<uint32_t*>(AllocatePool(draw_word::kCount * 4, &draw_offset));
-  std::memset(words, 0, draw_word::kCount * 4);
+  // Draw constants, copied to the pool once everything that could submit the
+  // frame early (uploads of vertices and textures) is done.
+  uint32_t words[draw_word::kCount] = {};
 
   draw_util::ViewportInfo viewport_info;
   // Direct3D 12 NDC has +Y up (origin_bottom_left), Vulkan +Y down.
@@ -1232,6 +1241,9 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
     pixel_state.alpha_func =
         color_control.alpha_test_enable ? uint32_t(color_control.alpha_func) : 7u;
     pixel_state.param_gen_pos = std::min(param_gen_pos, 31u);
+    for (uint32_t i = 0; i < color_count; ++i) {
+      pixel_state.float_targets |= IsFloatFormat(colors[i]->format);
+    }
     interpolator_count = HlslShaderTranslator::InterpolatorCount(*pixel_shader);
   }
   plume::RenderShader* host_vs =
@@ -1244,6 +1256,14 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
     if (TraceThisFrame()) std::fprintf(stderr, "[native_gpu] trace skip line %d prim %u count %u edram_mode %u\n", __LINE__, uint32_t(prim_type), index_count, uint32_t(regs.Get<reg::RB_MODECONTROL>().edram_mode));
     return false;
   }
+
+  // An upload above can have run out of space and started a new pool. From here
+  // on nothing is uploaded; make room for all of the draw's constants at once.
+  if (slot().pool_offset + kMaxDrawConstants > kPoolSize) {
+    FlushAndWait();
+  }
+  uint32_t draw_offset;
+  std::memcpy(AllocatePool(sizeof(words), &draw_offset), words, sizeof(words));
 
   // Float constants, packed like the translator expects.
   auto upload_floats = [&](Shader* shader, uint32_t register_base) -> uint32_t {

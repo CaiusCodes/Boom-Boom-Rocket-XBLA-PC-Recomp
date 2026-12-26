@@ -59,7 +59,8 @@ constexpr uint32_t kEndPc = 0xFFFF;
 }  // namespace
 
 uint64_t PixelShaderState::ToModification() const {
-  uint64_t modification = uint64_t(alpha_func & 7) | (uint64_t(std::min(param_gen_pos, 31u)) << 3);
+  uint64_t modification = uint64_t(alpha_func & 7) | (uint64_t(std::min(param_gen_pos, 31u)) << 3) |
+                          (uint64_t(float_targets) << 56);
   for (uint32_t i = 0; i < kTextureSlotsPerStage; ++i) {
     modification |= uint64_t(textures[i]) << (8 + i * 3);
   }
@@ -70,6 +71,7 @@ PixelShaderState PixelShaderState::FromModification(uint64_t modification) {
   PixelShaderState state;
   state.alpha_func = uint32_t(modification) & 7;
   state.param_gen_pos = uint32_t(modification >> 3) & 31;
+  state.float_targets = (modification >> 56) & 1;
   for (uint32_t i = 0; i < kTextureSlotsPerStage; ++i) {
     state.textures[i] = TextureResult((modification >> (8 + i * 3)) & 7);
   }
@@ -208,7 +210,13 @@ float FiniteRcp(float v) { return clamp(v, -1.0e+18, 1.0e+18); }
 float FiniteLog(float v) { return max(v, -3.402823466e+38); }
 float FiniteExp(float v) { return min(v, 3.402823466e+38); }
 float ClampInf(float v) { return FiniteRcp(v); }
+// min and max drop NaN, so a square root of a negative number must not get
+// that far: it would come out huge.
+float Sqrt(float v) { return sqrt(max(v, 0.0)); }
+float Rsqrt(float v) { return v < 0.0 ? 0.0 : rsqrt(v); }
 #else
+float Sqrt(float v) { return sqrt(v); }
+float Rsqrt(float v) { return rsqrt(v); }
 float FiniteRcp(float v) { return v; }
 float FiniteLog(float v) { return v; }
 float FiniteExp(float v) { return v; }
@@ -1131,11 +1139,11 @@ std::string HlslShaderTranslator::ScalarOp(const ParsedAluInstruction& instr,
     case ucode::AluScalarOpcode::kRcp:
       return "FiniteRcp(1.0 / " + a() + ")";
     case ucode::AluScalarOpcode::kRsqc:
-      return "ClampInf(rsqrt(" + a() + "))";
+      return "ClampInf(Rsqrt(" + a() + "))";
     case ucode::AluScalarOpcode::kRsqf:
-      return "ZeroInf(rsqrt(" + a() + "))";
+      return "ZeroInf(Rsqrt(" + a() + "))";
     case ucode::AluScalarOpcode::kRsq:
-      return "FiniteRcp(rsqrt(" + a() + "))";
+      return "FiniteRcp(Rsqrt(" + a() + "))";
     case ucode::AluScalarOpcode::kMaxAs:
     case ucode::AluScalarOpcode::kMaxAsf: {
       Line("float maxas_a = " + a() + ";");
@@ -1202,7 +1210,7 @@ std::string HlslShaderTranslator::ScalarOp(const ParsedAluInstruction& instr,
       return "(kill_scalar ? 1.0 : 0.0)";
     }
     case ucode::AluScalarOpcode::kSqrt:
-      return "sqrt(" + a() + ")";
+      return "Sqrt(" + a() + ")";
     case ucode::AluScalarOpcode::kSin:
       return "sin(" + a() + ")";
     case ucode::AluScalarOpcode::kCos:
@@ -1539,6 +1547,8 @@ VSOutput main(uint vertex_id : SV_VertexID) {
     // Alpha test against color 0. Only in the shaders of draws that use it: a
     // pixel shader that can discard keeps the GPU from rejecting hidden pixels
     // before shading them.
+    // Not `if (!(...)) discard`: FXC reverses the comparison, which then lets NaN
+    // pass.
     if (pixel_.alpha_func != 7) {
       std::string pass;
       const char* tests[3] = {"alpha < ref", "alpha == ref", "alpha > ref"};
@@ -1549,7 +1559,7 @@ VSOutput main(uint vertex_id : SV_VertexID) {
       }
       src += "  float alpha = o_color[0].a;\n"
              "  float ref = DrawFloat(DW_ALPHA_REF);\n"
-             "  if (!(" + (pass.empty() ? std::string("false") : pass) + ")) { discard; }\n";
+             "  if (" + (pass.empty() ? std::string("false") : pass) + ") {} else { discard; }\n";
     }
     for (uint32_t i = 0; i < 4; ++i) {
       if (!(color_targets & (1u << i))) {
@@ -1557,6 +1567,11 @@ VSOutput main(uint vertex_id : SV_VertexID) {
       }
       src += Format("  output.color%u = o_color[%u] * DrawFloat(DW_COLOR_EXP_BIAS + %uu);\n", i, i,
                     i);
+      if (pixel_.float_targets) {
+        // Too large for a 16-bit float would be stored as infinity, and zero
+        // times that in a later pass is NaN.
+        src += Format("  output.color%u = clamp(output.color%u, -65504.0, 65504.0);\n", i, i);
+      }
     }
     if (!color_targets && !shader.writes_depth()) {
       src += "  output.color0 = float4(0.0, 0.0, 0.0, 0.0);\n";

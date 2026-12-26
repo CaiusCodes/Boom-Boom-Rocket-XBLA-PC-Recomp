@@ -51,6 +51,7 @@ TextureResult GetTextureResult(uint32_t flags, uint32_t swizzle, bool has_exp_ad
 struct PixelShaderState {
   uint32_t alpha_func = 7;      // xenos::CompareFunction, 7 (always) for no alpha test
   uint32_t param_gen_pos = 31;  // the register ps_param_gen writes, 31 for none
+  bool float_targets = false;   // a color target is floating-point on the host
   TextureResult textures[kTextureSlotsPerStage] = {};
 
   uint64_t ToModification() const;
