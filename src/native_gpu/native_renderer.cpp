@@ -159,6 +159,13 @@ plume::RenderBlendOperation ToHost(xenos::BlendOp op) {
 
 uint32_t AlignUp(uint32_t v, uint32_t a) { return (v + a - 1) / a * a; }
 
+void AnalyzeShader(Shader* shader) {
+  if (!shader->is_ucode_analyzed()) {
+    rex::string::StringBuffer disasm;
+    shader->AnalyzeUcode(disasm);
+  }
+}
+
 void PackFloat(uint32_t* words, uint32_t index, float value) {
   std::memcpy(&words[index], &value, sizeof(float));
 }
@@ -172,13 +179,10 @@ const char* kBlitSource = R"HLSL(
 #else
 #define BIND(b, s)
 #endif
-BIND(0, 0) ByteAddressBuffer g_memory : register(t0, space0);
-BIND(1, 0) ByteAddressBuffer g_pool : register(t1, space0);
 BIND(0, 1) Texture2D<float4> g_textures[4096] : register(t0, space1);
-BIND(0, 2) SamplerState g_samplers[256] : register(s0, space2);
 #ifdef NATIVE_VK
+BIND(1, 0) ByteAddressBuffer g_pool : register(t1, space0);
 [[vk::push_constant]]
-#endif
 cbuffer PushConstants : register(b0, space3) {
   uint g_vs_float_offset;
   uint g_ps_float_offset;
@@ -186,6 +190,12 @@ cbuffer PushConstants : register(b0, space3) {
   uint g_push_reserved;
 };
 uint Word(uint i) { return g_pool.Load(g_draw_offset + i * 4u); }
+#else
+cbuffer BlitConstants : register(b0, space0) {
+  uint4 g_words[2];
+};
+uint Word(uint i) { return g_words[i >> 2u][i & 3u]; }
+#endif
 
 #ifdef BLIT_VS
 float4 main(uint id : SV_VertexID) : SV_Position {
@@ -296,9 +306,16 @@ bool NativeRenderer::Initialize() {
   layout_builder.addDescriptorSet(texture_builder);
   layout_builder.addDescriptorSet(sampler_builder);
   layout_builder.addDescriptorSet(volume_builder);
-  layout_builder.addPushConstant(0, kSetPushConstants, sizeof(PushConstants),
-                                 plume::RenderShaderStageFlag::VERTEX |
-                                     plume::RenderShaderStageFlag::PIXEL);
+  if (spirv_) {
+    layout_builder.addPushConstant(0, kSetPushConstants, sizeof(PushConstants),
+                                   plume::RenderShaderStageFlag::VERTEX |
+                                       plume::RenderShaderStageFlag::PIXEL);
+  } else {
+    // In the order of kRootDrawInfo, kRootVertexFloats and kRootPixelFloats.
+    for (uint32_t i = 0; i < 3; ++i) {
+      layout_builder.addRootDescriptor(i, 0, plume::RenderRootDescriptorType::CONSTANT_BUFFER);
+    }
+  }
   layout_builder.end();
   pipeline_layout_ = layout_builder.create(device_);
   if (!pipeline_layout_) {
@@ -338,7 +355,8 @@ bool NativeRenderer::Initialize() {
     s->command_list = queue_->createCommandList();
     s->fence = device_->createCommandFence();
     s->pool = device_->createBuffer(
-        plume::RenderBufferDesc::UploadBuffer(kPoolSize, plume::RenderBufferFlag::STORAGE));
+        plume::RenderBufferDesc::UploadBuffer(
+        kPoolSize, plume::RenderBufferFlag::STORAGE | plume::RenderBufferFlag::CONSTANT));
     if (!s->command_list || !s->fence || !s->pool) {
       return false;
     }
@@ -540,7 +558,8 @@ void NativeRenderer::FlushAndWait() {
 
 uint8_t* NativeRenderer::AllocatePool(uint32_t size, uint32_t* offset_out) {
   BeginRecording();
-  size = AlignUp(std::max(size, 4u), 16);
+  // Everything in the pool is read as a constant buffer.
+  size = AlignUp(std::max(size, 4u), kConstantAlignment);
   if (slot().pool_offset + size > kPoolSize) {
     FlushAndWait();
   }
@@ -634,6 +653,18 @@ void NativeRenderer::FreeTextureIndexDeferred(uint32_t index) {
   }
 }
 
+void NativeRenderer::SetDrawConstants(const PushConstants& offsets) {
+  auto* cl = slot().command_list.get();
+  if (spirv_) {
+    cl->setGraphicsPushConstants(0, &offsets, 0, sizeof(offsets));
+    return;
+  }
+  const plume::RenderBuffer* pool = slot().pool.get();
+  cl->setGraphicsRootDescriptor(pool->at(offsets.draw_offset), kRootDrawInfo);
+  cl->setGraphicsRootDescriptor(pool->at(offsets.vs_float_offset), kRootVertexFloats);
+  cl->setGraphicsRootDescriptor(pool->at(offsets.ps_float_offset), kRootPixelFloats);
+}
+
 // ---------------------------------------------------------------------------
 // Shaders and pipelines.
 
@@ -645,10 +676,7 @@ plume::RenderShader* NativeRenderer::GetShader(Shader* shader, uint64_t modifica
     return it->second->shader.get();
   }
   auto entry = std::make_unique<ShaderEntry>();
-  if (!shader->is_ucode_analyzed()) {
-    rex::string::StringBuffer disasm;
-    shader->AnalyzeUcode(disasm);
-  }
+  AnalyzeShader(shader);
   Shader::Translation* translation = shader->GetOrCreateTranslation(modification);
   HlslShaderTranslator translator;
   if (!translation->is_translated()) {
@@ -976,14 +1004,10 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
     return true;
   }
 
-  // Shaders.
-  plume::RenderShader* host_vs =
-      GetShader(vertex_shader, HlslShaderTranslator::MakeVertexModification(variant));
-  plume::RenderShader* host_ps = pixel_shader ? GetShader(pixel_shader, 0) : nullptr;
-  if (!host_vs || (pixel_shader && !host_ps)) {
-    ++stats_.draws_skipped;
-    if (TraceThisFrame()) std::fprintf(stderr, "[native_gpu] trace skip line %d prim %u count %u edram_mode %u\n", __LINE__, uint32_t(prim_type), index_count, uint32_t(regs.Get<reg::RB_MODECONTROL>().edram_mode));
-    return false;
+  // What the shaders read and write; needed below.
+  AnalyzeShader(vertex_shader);
+  if (pixel_shader) {
+    AnalyzeShader(pixel_shader);
   }
 
   // Render targets.
@@ -1072,8 +1096,6 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
   }
   auto color_control = regs.Get<reg::RB_COLORCONTROL>();
   std::memcpy(&words[draw_word::kAlphaRef], &regs[XE_GPU_REG_RB_ALPHA_REF], 4);
-  words[draw_word::kAlphaFunc] =
-      color_control.alpha_test_enable ? uint32_t(color_control.alpha_func) : 7u;
 
   uint32_t index_size = 0;
   if (index_info) {
@@ -1111,7 +1133,6 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
     pixel_shader->GetInterpolatorInputMask(regs.Get<reg::SQ_PROGRAM_CNTL>(),
                                            regs.Get<reg::SQ_CONTEXT_MISC>(), param_gen_pos);
   }
-  words[draw_word::kParamGen] = param_gen_pos;
   PackFloat(words, draw_word::kResolutionScale, float(resolution_scale_));
   std::memcpy(&words[draw_word::kBoolConstants], &regs[XE_GPU_REG_SHADER_CONSTANT_BOOL_000_031],
               8 * 4);
@@ -1156,6 +1177,7 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
   }
 
   // Textures.
+  PixelShaderState pixel_state;
   auto bind_textures = [&](Shader* shader, uint32_t slot_base) {
     if (!shader) return;
     const auto& bindings = shader->texture_bindings();
@@ -1195,10 +1217,33 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
                                  : 1u;
       t[3] = (is_signed ? kTextureFlagSigned : 0u) | (is_gamma ? kTextureFlagGamma : 0u) |
              (texture_index ? kTextureFlagValid : 0u) | (is_volume ? kTextureFlagVolume : 0u) |
-             (texel_scale << 8);    }
+             (texel_scale << 8);
+      if (shader == pixel_shader) {
+        pixel_state.textures[i] = GetTextureResult(t[3], t[1], fetch.exp_adjust != 0);
+      }
+    }
   };
   bind_textures(pixel_shader, 0);
   bind_textures(vertex_shader, kTextureSlotsPerStage);
+
+  // Shaders, for this draw's state.
+  uint32_t interpolator_count = 0;
+  if (pixel_shader) {
+    pixel_state.alpha_func =
+        color_control.alpha_test_enable ? uint32_t(color_control.alpha_func) : 7u;
+    pixel_state.param_gen_pos = std::min(param_gen_pos, 31u);
+    interpolator_count = HlslShaderTranslator::InterpolatorCount(*pixel_shader);
+  }
+  plume::RenderShader* host_vs =
+      GetShader(vertex_shader, HlslShaderTranslator::MakeVertexModification(
+                                   variant, interpolator_count, param_gen_pos != UINT32_MAX));
+  plume::RenderShader* host_ps =
+      pixel_shader ? GetShader(pixel_shader, pixel_state.ToModification()) : nullptr;
+  if (!host_vs || (pixel_shader && !host_ps)) {
+    ++stats_.draws_skipped;
+    if (TraceThisFrame()) std::fprintf(stderr, "[native_gpu] trace skip line %d prim %u count %u edram_mode %u\n", __LINE__, uint32_t(prim_type), index_count, uint32_t(regs.Get<reg::RB_MODECONTROL>().edram_mode));
+    return false;
+  }
 
   // Float constants, packed like the translator expects.
   auto upload_floats = [&](Shader* shader, uint32_t register_base) -> uint32_t {
@@ -1377,7 +1422,7 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
   cl->setDepthBias(polygon_offset * (1.0f / 16777215.0f) * 8388608.0f, 0.0f,
                    polygon_offset_scale * xenos::kPolygonOffsetScaleSubpixelUnit *
                        float(resolution_scale_));
-  cl->setGraphicsPushConstants(0, &push, 0, sizeof(push));
+  SetDrawConstants(push);
   cl->drawInstanced(host_vertex_count, 1, 0, 0);
   for (uint32_t i = 0; i < color_count; ++i) {
     colors[i]->written = true;
@@ -1410,10 +1455,7 @@ void NativeRenderer::ApplyDepthOnlyDrawToColor(const RegisterFile& regs, Shader*
   }
 
   // Depth of the first vertex: the first float32x3 or float32x4 attribute.
-  if (!vertex_shader->is_ucode_analyzed()) {
-    rex::string::StringBuffer disasm;
-    vertex_shader->AnalyzeUcode(disasm);
-  }
+  AnalyzeShader(vertex_shader);
   bool have_z = false;
   float z = 0.0f;
   for (const Shader::VertexBinding& binding : vertex_shader->vertex_bindings()) {
@@ -1837,7 +1879,7 @@ void NativeRenderer::BlitResolve(ResolvedTexture* dest, const plume::RenderRect&
   cl->setScissors(rect);
   PushConstants push = {};
   push.draw_offset = constants_offset;
-  cl->setGraphicsPushConstants(0, &push, 0, sizeof(push));
+  SetDrawConstants(push);
   cl->drawInstanced(3, 1, 0, 0);
 }
 

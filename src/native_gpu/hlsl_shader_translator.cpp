@@ -58,6 +58,58 @@ constexpr uint32_t kEndPc = 0xFFFF;
 
 }  // namespace
 
+uint64_t PixelShaderState::ToModification() const {
+  uint64_t modification = uint64_t(alpha_func & 7) | (uint64_t(std::min(param_gen_pos, 31u)) << 3);
+  for (uint32_t i = 0; i < kTextureSlotsPerStage; ++i) {
+    modification |= uint64_t(textures[i]) << (8 + i * 3);
+  }
+  return modification;
+}
+
+PixelShaderState PixelShaderState::FromModification(uint64_t modification) {
+  PixelShaderState state;
+  state.alpha_func = uint32_t(modification) & 7;
+  state.param_gen_pos = uint32_t(modification >> 3) & 31;
+  for (uint32_t i = 0; i < kTextureSlotsPerStage; ++i) {
+    state.textures[i] = TextureResult((modification >> (8 + i * 3)) & 7);
+  }
+  return state;
+}
+
+TextureResult GetTextureResult(uint32_t flags, uint32_t swizzle, bool has_exp_adjust) {
+  if ((flags & 0xFF) != kTextureFlagValid || has_exp_adjust) {
+    return TextureResult::kGeneral;
+  }
+  constexpr auto kSwizzle = [](uint32_t x, uint32_t y, uint32_t z, uint32_t w) {
+    return x | (y << 3) | (z << 6) | (w << 9);
+  };
+  switch (swizzle & 0xFFF) {
+    case kSwizzle(0, 1, 2, 3):
+      return TextureResult::kXYZW;
+    case kSwizzle(2, 1, 0, 3):
+      return TextureResult::kZYXW;
+    case kSwizzle(0, 1, 2, 5):
+      return TextureResult::kXYZ1;
+    case kSwizzle(2, 1, 0, 5):
+      return TextureResult::kZYX1;
+    case kSwizzle(0, 0, 0, 5):
+      return TextureResult::kXXX1;
+    case kSwizzle(0, 0, 0, 0):
+      return TextureResult::kXXXX;
+    case kSwizzle(4, 4, 4, 0):
+      return TextureResult::k000X;
+    default:
+      return TextureResult::kGeneral;
+  }
+}
+
+uint32_t HlslShaderTranslator::InterpolatorCount(const Shader& pixel_shader) {
+  if (pixel_shader.uses_register_dynamic_addressing()) {
+    return xenos::kMaxInterpolators;
+  }
+  return std::min(pixel_shader.register_static_address_bound(), uint32_t(xenos::kMaxInterpolators));
+}
+
 const char* HlslShaderTranslator::CommonSource() {
   // Must match native_draw_info.h.
   return R"HLSL(
@@ -68,29 +120,36 @@ const char* HlslShaderTranslator::CommonSource() {
 #endif
 
 BIND(0, 0) ByteAddressBuffer g_memory : register(t0, space0);
-BIND(1, 0) ByteAddressBuffer g_pool : register(t1, space0);
 BIND(0, 1) Texture2D<float4> g_textures[4096] : register(t0, space1);
 BIND(0, 2) SamplerState g_samplers[256] : register(s0, space2);
 BIND(0, 3) Texture3D<float4> g_volume_textures[256] : register(t0, space3);
 
+// The per-draw constants. On Direct3D 12 they are constant buffers: a buffer
+// load in every pixel for each of them is slow, above all on Intel graphics.
+// Plume has no root descriptors on Vulkan (the test bench), so there they are
+// read from the pool.
 #ifdef NATIVE_VK
+BIND(1, 0) ByteAddressBuffer g_pool : register(t1, space0);
 [[vk::push_constant]]
-#endif
 cbuffer PushConstants : register(b0, space3) {
   uint g_vs_float_offset;
   uint g_ps_float_offset;
   uint g_draw_offset;
   uint g_push_reserved;
 };
-
 uint DrawWord(uint i) { return g_pool.Load(g_draw_offset + i * 4u); }
+#else
+cbuffer DrawConstants : register(b0, space0) {
+  uint4 g_draw[98];
+};
+uint DrawWord(uint i) { return g_draw[i >> 2u][i & 3u]; }
+#endif
 float DrawFloat(uint i) { return asfloat(DrawWord(i)); }
 
 #define DW_FLAGS 0u
 #define DW_NDC_SCALE 1u
 #define DW_NDC_OFFSET 4u
 #define DW_ALPHA_REF 7u
-#define DW_ALPHA_FUNC 8u
 #define DW_INDEX_INFO 9u
 #define DW_INDEX_BASE 10u
 #define DW_INDEX_OFFSET 11u
@@ -100,7 +159,6 @@ float DrawFloat(uint i) { return asfloat(DrawWord(i)); }
 #define DW_POINT_MINMAX 16u
 #define DW_POINT_TO_NDC 18u
 #define DW_COLOR_EXP_BIAS 20u
-#define DW_PARAM_GEN 24u
 #define DW_RES_SCALE 25u
 #define DW_BOOL 32u
 #define DW_LOOP 40u
@@ -113,7 +171,6 @@ float DrawFloat(uint i) { return asfloat(DrawWord(i)); }
 #define FLAG_POLYGONAL 8u
 #define FLAG_LINE 16u
 #define FLAG_NDC_Y_DOWN 32u
-#define FLAG_GAMMA0 256u
 
 bool BoolConst(uint i) { return ((DrawWord(DW_BOOL + (i >> 5)) >> (i & 31u)) & 1u) != 0u; }
 uint LoopConst(uint i) { return DrawWord(DW_LOOP + i); }
@@ -133,6 +190,28 @@ uint LoadMemory32(int dword_address, uint endian) {
   return EndianSwap32(g_memory.Load(uint(dword_address) << 2), endian);
 }
 
+#ifdef GUEST_PIXEL_SHADER
+// Pixel shaders use the plain operations, which are several times cheaper than
+// the exact ones below. They only differ for infinities and NaN, so the
+// instructions that make those from ordinary numbers (reciprocals, logarithms,
+// exponentials) are limited to finite results: zero times them is still zero.
+float DMul(float a, float b) { return a * b; }
+float4 DMul4(float4 a, float4 b) { return a * b; }
+float Dot4(float4 a, float4 b) { return dot(a, b); }
+float Dot3(float4 a, float4 b) { return dot(a.xyz, b.xyz); }
+float Max(float a, float b) { return max(a, b); }
+float Min(float a, float b) { return min(a, b); }
+float4 Max4(float4 a, float4 b) { return max(a, b); }
+float4 Min4(float4 a, float4 b) { return min(a, b); }
+// Reciprocals leave room for a few more multiplications.
+float FiniteRcp(float v) { return clamp(v, -1.0e+18, 1.0e+18); }
+float FiniteLog(float v) { return max(v, -3.402823466e+38); }
+float FiniteExp(float v) { return min(v, 3.402823466e+38); }
+float ClampInf(float v) { return FiniteRcp(v); }
+#else
+float FiniteRcp(float v) { return v; }
+float FiniteLog(float v) { return v; }
+float FiniteExp(float v) { return v; }
 // Direct3D 9 multiplication: zero times anything (even infinity or NaN) is 0.
 float DMul(float a, float b) { return (a == 0.0 || b == 0.0) ? 0.0 : a * b; }
 float4 DMul4(float4 a, float4 b) {
@@ -154,6 +233,7 @@ float ClampInf(float v) {
   // Xenos "clamped" results: infinities become +/-FLT_MAX.
   return isinf(v) ? (v > 0.0 ? 3.402823466e+38 : -3.402823466e+38) : v;
 }
+#endif
 float ZeroInf(float v) { return isinf(v) ? (v > 0.0 ? 0.0 : -0.0) : v; }
 
 float SwizzleComponent(float4 v, uint s) {
@@ -194,15 +274,6 @@ float4 FinishTexture(float4 v, uint binding) {
 }
 uint TextureIndex(uint binding) { return DrawWord(DW_TEXTURES + binding * 4u) & 0xFFFFu; }
 uint SamplerIndex(uint binding) { return DrawWord(DW_TEXTURES + binding * 4u) >> 16; }
-
-float LinearToXenosGamma(float v) {
-  // Piecewise-linear approximation used by the Xenos for 8_8_8_8_GAMMA.
-  v = saturate(v);
-  if (v < 0.0625) return v * 4.0;
-  if (v < 0.125) return 0.25 + (v - 0.0625) * 2.0;
-  if (v < 0.5) return 0.375 + (v - 0.125);
-  return 0.75 + (v - 0.5) * 0.5;
-}
 )HLSL";
 }
 
@@ -214,6 +285,9 @@ void HlslShaderTranslator::Reset() {
   in_case_ = false;
   temp_counter_ = 0;
   variant_ = VertexShaderVariant::kNormal;
+  interpolator_count_ = 0;
+  has_point_coord_ = false;
+  pixel_ = {};
 }
 
 void HlslShaderTranslator::Line(const std::string& text) {
@@ -224,7 +298,15 @@ void HlslShaderTranslator::Line(const std::string& text) {
 
 void HlslShaderTranslator::StartTranslation() {
   if (is_vertex_shader()) {
-    variant_ = VertexShaderVariant(current_translation().modification() & 0xF);
+    uint64_t modification = current_translation().modification();
+    variant_ = VertexShaderVariant(modification & 0xF);
+    interpolator_count_ =
+        std::min(uint32_t(modification >> 4) & 0x1F, uint32_t(xenos::kMaxInterpolators));
+    has_point_coord_ = (modification >> 9) & 1;
+  } else {
+    pixel_ = PixelShaderState::FromModification(current_translation().modification());
+    interpolator_count_ = InterpolatorCount(current_shader());
+    has_point_coord_ = pixel_.param_gen_pos < register_count();
   }
   const Shader& shader = current_shader();
   uses_control_flow_ = !shader.label_addresses().empty();
@@ -810,7 +892,35 @@ void HlslShaderTranslator::ProcessTextureFetchInstruction(
         Line("}");
         sample = "sampled";
       }
-      Line(Format("float4 texel = FinishTexture(%s, %uu);", sample.c_str(), binding));
+      TextureResult texture_result =
+          is_pixel_shader() ? pixel_.textures[binding] : TextureResult::kGeneral;
+      if (texture_result == TextureResult::kGeneral) {
+        Line(Format("float4 texel = FinishTexture(%s, %uu);", sample.c_str(), binding));
+      } else {
+        Line("float4 texel = " + sample + ";");
+        switch (texture_result) {
+          case TextureResult::kZYXW:
+            Line("texel = texel.zyxw;");
+            break;
+          case TextureResult::kXYZ1:
+            Line("texel.w = 1.0;");
+            break;
+          case TextureResult::kZYX1:
+            Line("texel = float4(texel.zyx, 1.0);");
+            break;
+          case TextureResult::kXXX1:
+            Line("texel = float4(texel.xxx, 1.0);");
+            break;
+          case TextureResult::kXXXX:
+            Line("texel = texel.xxxx;");
+            break;
+          case TextureResult::k000X:
+            Line("texel = float4(0.0, 0.0, 0.0, texel.x);");
+            break;
+          default:
+            break;
+        }
+      }
       StoreResult(instr.result, "texel", false);
       Outdent();
       Line("}");
@@ -843,6 +953,9 @@ std::string HlslShaderTranslator::VectorOp(const ParsedAluInstruction& instr,
     case ucode::AluVectorOpcode::kMul:
       return "DMul4(" + op(0) + ", " + op(1) + ")";
     case ucode::AluVectorOpcode::kMax:
+      if (op(0) == op(1)) {
+        return op(0);  // How the guest writes a move.
+      }
       return "Max4(" + op(0) + ", " + op(1) + ")";
     case ucode::AluVectorOpcode::kMin:
       return "Min4(" + op(0) + ", " + op(1) + ")";
@@ -980,6 +1093,9 @@ std::string HlslShaderTranslator::ScalarOp(const ParsedAluInstruction& instr,
              "|| mp2_b <= 0.0) ? -3.402823466e+38 : DMul(mp2_a, ps))";
     }
     case ucode::AluScalarOpcode::kMaxs:
+      if (a() == b_xy()) {
+        return a();
+      }
       return "Max(" + a() + ", " + b_xy() + ")";
     case ucode::AluScalarOpcode::kMins:
       return "Min(" + a() + ", " + b_xy() + ")";
@@ -998,25 +1114,28 @@ std::string HlslShaderTranslator::ScalarOp(const ParsedAluInstruction& instr,
     case ucode::AluScalarOpcode::kFloors:
       return "floor(" + a() + ")";
     case ucode::AluScalarOpcode::kExp:
-      return "exp2(" + a() + ")";
+      return "FiniteExp(exp2(" + a() + "))";
     case ucode::AluScalarOpcode::kLogc: {
+      if (is_pixel_shader()) {
+        return "FiniteLog(log2(" + a() + "))";
+      }
       Line("float logc_v = log2(" + a() + ");");
       return "((isinf(logc_v) && logc_v < 0.0) ? -3.402823466e+38 : logc_v)";
     }
     case ucode::AluScalarOpcode::kLog:
-      return "log2(" + a() + ")";
+      return "FiniteLog(log2(" + a() + "))";
     case ucode::AluScalarOpcode::kRcpc:
       return "ClampInf(1.0 / " + a() + ")";
     case ucode::AluScalarOpcode::kRcpf:
       return "ZeroInf(1.0 / " + a() + ")";
     case ucode::AluScalarOpcode::kRcp:
-      return "(1.0 / " + a() + ")";
+      return "FiniteRcp(1.0 / " + a() + ")";
     case ucode::AluScalarOpcode::kRsqc:
       return "ClampInf(rsqrt(" + a() + "))";
     case ucode::AluScalarOpcode::kRsqf:
       return "ZeroInf(rsqrt(" + a() + "))";
     case ucode::AluScalarOpcode::kRsq:
-      return "rsqrt(" + a() + ")";
+      return "FiniteRcp(rsqrt(" + a() + "))";
     case ucode::AluScalarOpcode::kMaxAs:
     case ucode::AluScalarOpcode::kMaxAsf: {
       Line("float maxas_a = " + a() + ";");
@@ -1154,12 +1273,34 @@ std::vector<uint8_t> HlslShaderTranslator::CompleteTranslation() {
     Line("}");
   }
 
-  std::string src = CommonSource();
+  std::string src;
+  if (is_pixel_shader()) {
+    src += "#define GUEST_PIXEL_SHADER 1\n";
+  }
+  src += CommonSource();
   uint32_t reg_count = std::max(register_count(), 1u);
   const char* stage_float_offset = is_vertex_shader() ? "g_vs_float_offset" : "g_ps_float_offset";
+  const auto& constant_map = shader.constant_register_map();
+  uint32_t float_count =
+      constant_map.float_dynamic_addressing ? 256u : std::max(constant_map.float_count, 1u);
   src += Format(
-      "float4 FloatConst(uint i) { return asfloat(g_pool.Load4(%s + i * 16u)); }\n",
-      stage_float_offset);
+      "#ifdef NATIVE_VK\n"
+      "float4 FloatConst(uint i) { return asfloat(g_pool.Load4(%s + i * 16u)); }\n"
+      "#else\n"
+      "cbuffer FloatConstants : register(b%u, space0) { float4 g_float_constants[%u]; };\n"
+      "float4 FloatConst(uint i) { return g_float_constants[i]; }\n"
+      "#endif\n",
+      stage_float_offset, is_vertex_shader() ? 1u : 2u, float_count);
+
+  // What the vertex shader hands to the pixel shader. Both sides must declare
+  // the same members in the same order: Direct3D 12 matches them by register.
+  std::string interpolators = "  float4 position : SV_Position;\n";
+  if (has_point_coord_) {
+    interpolators += "  float2 point_coord : TEXCOORD16;\n";
+  }
+  for (uint32_t i = 0; i < interpolator_count_; ++i) {
+    interpolators += Format("  float4 interp%u : TEXCOORD%u;\n", i, i);
+  }
 
   // The guest program as a function, so the vertex shader can run it for
   // several vertices (rectangle lists).
@@ -1190,28 +1331,8 @@ std::vector<uint8_t> HlslShaderTranslator::CompleteTranslation() {
     src += body_;
     src += "}\n";
 
+    src += "struct VSOutput {\n" + interpolators + "};\n";
     src += R"HLSL(
-struct VSOutput {
-  float4 interp0 : TEXCOORD0;
-  float4 interp1 : TEXCOORD1;
-  float4 interp2 : TEXCOORD2;
-  float4 interp3 : TEXCOORD3;
-  float4 interp4 : TEXCOORD4;
-  float4 interp5 : TEXCOORD5;
-  float4 interp6 : TEXCOORD6;
-  float4 interp7 : TEXCOORD7;
-  float4 interp8 : TEXCOORD8;
-  float4 interp9 : TEXCOORD9;
-  float4 interp10 : TEXCOORD10;
-  float4 interp11 : TEXCOORD11;
-  float4 interp12 : TEXCOORD12;
-  float4 interp13 : TEXCOORD13;
-  float4 interp14 : TEXCOORD14;
-  float4 interp15 : TEXCOORD15;
-  float2 point_coord : TEXCOORD16;
-  float4 position : SV_Position;
-};
-
 float GuestVertexIndex(uint element) {
   uint info = DrawWord(DW_INDEX_INFO);
   uint index_format = info & 15u;
@@ -1250,18 +1371,17 @@ float4 HostPosition(float4 guest) {
   return float4(float3(xy, z) * ndc_scale + ndc_offset * w, w);
 }
 
-VSOutput MakeOutput(float4 position, float4 interp[16], float2 point_coord) {
-  VSOutput o;
-  o.position = position;
-  o.interp0 = interp[0]; o.interp1 = interp[1]; o.interp2 = interp[2]; o.interp3 = interp[3];
-  o.interp4 = interp[4]; o.interp5 = interp[5]; o.interp6 = interp[6]; o.interp7 = interp[7];
-  o.interp8 = interp[8]; o.interp9 = interp[9]; o.interp10 = interp[10];
-  o.interp11 = interp[11]; o.interp12 = interp[12]; o.interp13 = interp[13];
-  o.interp14 = interp[14]; o.interp15 = interp[15];
-  o.point_coord = point_coord;
-  return o;
-}
 )HLSL";
+    src += "VSOutput MakeOutput(float4 position, float4 interp[16], float2 point_coord) {\n"
+           "  VSOutput o;\n"
+           "  o.position = position;\n";
+    for (uint32_t i = 0; i < interpolator_count_; ++i) {
+      src += Format("  o.interp%u = interp[%u];\n", i, i);
+    }
+    if (has_point_coord_) {
+      src += "  o.point_coord = point_coord;\n";
+    }
+    src += "  return o;\n}\n";
 
     switch (variant_) {
       case VertexShaderVariant::kPointSprite:
@@ -1366,29 +1486,7 @@ VSOutput main(uint vertex_id : SV_VertexID) {
     }
   } else {
     uint32_t color_targets = shader.writes_color_targets();
-    src += R"HLSL(
-struct PSInput {
-  float4 interp0 : TEXCOORD0;
-  float4 interp1 : TEXCOORD1;
-  float4 interp2 : TEXCOORD2;
-  float4 interp3 : TEXCOORD3;
-  float4 interp4 : TEXCOORD4;
-  float4 interp5 : TEXCOORD5;
-  float4 interp6 : TEXCOORD6;
-  float4 interp7 : TEXCOORD7;
-  float4 interp8 : TEXCOORD8;
-  float4 interp9 : TEXCOORD9;
-  float4 interp10 : TEXCOORD10;
-  float4 interp11 : TEXCOORD11;
-  float4 interp12 : TEXCOORD12;
-  float4 interp13 : TEXCOORD13;
-  float4 interp14 : TEXCOORD14;
-  float4 interp15 : TEXCOORD15;
-  float2 point_coord : TEXCOORD16;
-  float4 position : SV_Position;
-  bool front_facing : SV_IsFrontFace;
-};
-)HLSL";
+    src += "struct PSInput {\n" + interpolators + "  bool front_facing : SV_IsFrontFace;\n};\n";
     src += "struct PSOutput {\n";
     for (uint32_t i = 0; i < 4; ++i) {
       if (color_targets & (1u << i)) {
@@ -1406,32 +1504,27 @@ struct PSInput {
 
     src += "void GuestShader(PSInput input, out float4 o_color[4], out float o_depth) {\n";
     src += locals;
-    src +=
-        "  float4 interp[16] = {input.interp0, input.interp1, input.interp2, input.interp3,\n"
-        "                       input.interp4, input.interp5, input.interp6, input.interp7,\n"
-        "                       input.interp8, input.interp9, input.interp10, input.interp11,\n"
-        "                       input.interp12, input.interp13, input.interp14, "
-        "input.interp15};\n";
-    src += Format(
-        "  [unroll] for (uint ii = 0u; ii < min(16u, %uu); ++ii) { r[ii] = interp[ii]; }\n",
-        reg_count);
-    src += Format(
-        "  uint param_gen = DrawWord(DW_PARAM_GEN);\n"
-        "  if (param_gen < %uu) {\n"
-        "    float inv_scale = 1.0 / DrawFloat(DW_RES_SCALE);\n"
-        "    float2 pixel = floor(input.position.xy) * inv_scale;\n"
-        "    uint flags = DrawWord(DW_FLAGS);\n"
-        "    float facing_x = ((flags & FLAG_POLYGONAL) == 0u || input.front_facing) ? "
-        "abs(pixel.x) : -abs(pixel.x);\n"
-        "    float4 pg = float4(facing_x, abs(pixel.y), (flags & FLAG_LINE) != 0u ? -0.0 : 0.0, "
-        "0.0);\n"
-        "    if ((flags & (FLAG_POLYGONAL | FLAG_LINE)) == 0u) {\n"
-        "      pg.y = -abs(pixel.y);\n"
-        "      pg.zw = saturate(input.point_coord);\n"
-        "    }\n"
-        "    [unroll] for (uint gi = 0u; gi < %uu; ++gi) { if (gi == param_gen) r[gi] = pg; }\n"
-        "  }\n",
-        reg_count, std::min(reg_count, 16u));
+    for (uint32_t i = 0; i < std::min(interpolator_count_, reg_count); ++i) {
+      src += Format("  r[%u] = input.interp%u;\n", i, i);
+    }
+    if (has_point_coord_) {
+      src += Format(
+          "  {\n"
+          "    float inv_scale = 1.0 / DrawFloat(DW_RES_SCALE);\n"
+          "    float2 pixel = floor(input.position.xy) * inv_scale;\n"
+          "    uint flags = DrawWord(DW_FLAGS);\n"
+          "    float facing_x = ((flags & FLAG_POLYGONAL) == 0u || input.front_facing) ? "
+          "abs(pixel.x) : -abs(pixel.x);\n"
+          "    float4 pg = float4(facing_x, abs(pixel.y), (flags & FLAG_LINE) != 0u ? -0.0 : 0.0, "
+          "0.0);\n"
+          "    if ((flags & (FLAG_POLYGONAL | FLAG_LINE)) == 0u) {\n"
+          "      pg.y = -abs(pixel.y);\n"
+          "      pg.zw = saturate(input.point_coord);\n"
+          "    }\n"
+          "    r[%u] = pg;\n"
+          "  }\n",
+          pixel_.param_gen_pos);
+    }
     src +=
         "  [unroll] for (uint oc = 0u; oc < 4u; ++oc) { o_color[oc] = float4(0.0, 0.0, 0.0, "
         "0.0); }\n"
@@ -1443,31 +1536,27 @@ struct PSInput {
     src += "  float4 o_color[4];\n  float o_depth;\n";
     src += "  GuestShader(input, o_color, o_depth);\n";
     src += "  PSOutput output;\n";
-    // Alpha test against color 0.
-    src += R"HLSL(
-  uint alpha_func = DrawWord(DW_ALPHA_FUNC);
-  if (alpha_func != 7u) {
-    float alpha = o_color[0].a;
-    float ref = DrawFloat(DW_ALPHA_REF);
-    bool alpha_pass = ((alpha_func & 1u) != 0u && alpha < ref) ||
-                ((alpha_func & 2u) != 0u && alpha == ref) ||
-                ((alpha_func & 4u) != 0u && alpha > ref);
-    if (!alpha_pass) {
-      discard;
+    // Alpha test against color 0. Only in the shaders of draws that use it: a
+    // pixel shader that can discard keeps the GPU from rejecting hidden pixels
+    // before shading them.
+    if (pixel_.alpha_func != 7) {
+      std::string pass;
+      const char* tests[3] = {"alpha < ref", "alpha == ref", "alpha > ref"};
+      for (uint32_t i = 0; i < 3; ++i) {
+        if (pixel_.alpha_func & (1u << i)) {
+          pass += (pass.empty() ? "" : " || ") + std::string(tests[i]);
+        }
+      }
+      src += "  float alpha = o_color[0].a;\n"
+             "  float ref = DrawFloat(DW_ALPHA_REF);\n"
+             "  if (!(" + (pass.empty() ? std::string("false") : pass) + ")) { discard; }\n";
     }
-  }
-)HLSL";
     for (uint32_t i = 0; i < 4; ++i) {
       if (!(color_targets & (1u << i))) {
         continue;
       }
-      src += Format(
-          "  output.color%u = o_color[%u] * DrawFloat(DW_COLOR_EXP_BIAS + %uu);\n"
-          "  if ((DrawWord(DW_FLAGS) & (FLAG_GAMMA0 << %uu)) != 0u) {\n"
-          "    output.color%u.rgb = float3(LinearToXenosGamma(output.color%u.r), "
-          "LinearToXenosGamma(output.color%u.g), LinearToXenosGamma(output.color%u.b));\n"
-          "  }\n",
-          i, i, i, i, i, i, i, i);
+      src += Format("  output.color%u = o_color[%u] * DrawFloat(DW_COLOR_EXP_BIAS + %uu);\n", i, i,
+                    i);
     }
     if (!color_targets && !shader.writes_depth()) {
       src += "  output.color0 = float4(0.0, 0.0, 0.0, 0.0);\n";

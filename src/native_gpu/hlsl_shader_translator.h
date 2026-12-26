@@ -14,6 +14,8 @@
 #include <rex/graphics/pipeline/shader/shader.h>
 #include <rex/graphics/pipeline/shader/translator.h>
 
+#include "native_draw_info.h"
+
 namespace bbr::native_gpu {
 
 // What the host vertex shader has to do besides running the guest shader.
@@ -27,16 +29,50 @@ enum class VertexShaderVariant : uint32_t {
   kRectangle = 2,
 };
 
+// What a texture fetch returns, for the common cases that need no more than a
+// fixed swizzle. kGeneral (sign, gamma, exponent, volume textures, missing
+// textures, other swizzles) reads the binding's words in DrawInfo.
+enum class TextureResult : uint32_t {
+  kGeneral = 0,
+  kXYZW = 1,
+  kZYXW = 2,
+  kXYZ1 = 3,
+  kZYX1 = 4,
+  kXXX1 = 5,
+  kXXXX = 6,
+  k000X = 7,
+};
+
+// flags are the binding's kTextureFlag bits, swizzle its fetch swizzle.
+TextureResult GetTextureResult(uint32_t flags, uint32_t swizzle, bool has_exp_adjust);
+
+// Draw state compiled into pixel shaders, so that they don't test it in every
+// pixel. The shader modification.
+struct PixelShaderState {
+  uint32_t alpha_func = 7;      // xenos::CompareFunction, 7 (always) for no alpha test
+  uint32_t param_gen_pos = 31;  // the register ps_param_gen writes, 31 for none
+  TextureResult textures[kTextureSlotsPerStage] = {};
+
+  uint64_t ToModification() const;
+  static PixelShaderState FromModification(uint64_t modification);
+};
+
 class HlslShaderTranslator : public rex::graphics::ShaderTranslator {
  public:
   HlslShaderTranslator() = default;
   ~HlslShaderTranslator() override = default;
 
-  // The modification is the VertexShaderVariant for vertex shaders, 0 for
-  // pixel shaders.
-  static uint64_t MakeVertexModification(VertexShaderVariant variant) {
-    return uint64_t(variant);
+  // The modification of a vertex shader; PixelShaderState has the pixel
+  // shaders'. A vertex shader writes exactly what the pixel shader it is used
+  // with reads: the first interpolator_count interpolators, and the point
+  // coordinate if the pixel shader has a param_gen_pos.
+  static uint64_t MakeVertexModification(VertexShaderVariant variant, uint32_t interpolator_count,
+                                         bool point_coord) {
+    return uint64_t(variant) | (uint64_t(interpolator_count) << 4) | (uint64_t(point_coord) << 9);
   }
+
+  // Interpolators the (analyzed) pixel shader reads, counted from 0.
+  static uint32_t InterpolatorCount(const rex::graphics::Shader& pixel_shader);
 
   // Helpers shared by every generated shader (bindings and the draw-info
   // accessors). Prepended to each translation.
@@ -100,6 +136,9 @@ class HlslShaderTranslator : public rex::graphics::ShaderTranslator {
   bool in_case_ = false;
   uint32_t temp_counter_ = 0;
   VertexShaderVariant variant_ = VertexShaderVariant::kNormal;
+  PixelShaderState pixel_;
+  uint32_t interpolator_count_ = 0;
+  bool has_point_coord_ = false;
 };
 
 }  // namespace bbr::native_gpu

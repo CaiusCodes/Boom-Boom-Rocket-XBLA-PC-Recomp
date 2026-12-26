@@ -380,6 +380,119 @@ int main(int argc, char** argv) {
     ok &= CheckPixel(rgba, fb_width, 470 * scale, 360 * scale, black, 2, "left of quad");
   }
 
+  // Frame 5: the draw state that is compiled into pixel shaders. A 4x3 grid of
+  // quads, each with its own state, on dark blue.
+  {
+    SetupBaseState(*regs);
+    SetupResolve(*regs, memory, kRect, kFrontbuffer, true, 0xFF400000);
+    renderer.Resolve(*regs);
+    std::unique_ptr<Shader> ps_rcp;
+    {
+      // (1 / 0) * 0 + c0 is c0 on the Xenos.
+      ShaderBuilder b;
+      b.AddCf(CfExec(1, 2, 0, true));
+      b.AddInstr(Alu(/*kMax*/ 2, 5, 0, false, C(1), C(1), C(1), /*kRcp*/ 19, 4, 0xF));
+      b.AddInstr(Alu(/*kMad*/ 11, 0, 0xF, true, R(4), C(1), C(0)));
+      ps_rcp = MakeShader(xenos::ShaderType::kPixel, b.Build(), 0x5555);
+    }
+    std::unique_ptr<Shader> ps_param_gen;
+    {
+      ShaderBuilder b;
+      b.AddCf(CfExec(1, 1, 0, true));
+      b.AddInstr(Alu(/*kMul*/ 1, 0, 0xF, true, R(1), C(0)));
+      ps_param_gen = MakeShader(xenos::ShaderType::kPixel, b.Build(), 0x6666);
+    }
+    struct Case {
+      const char* what;
+      uint32_t swizzle;
+      int exp_adjust;
+      uint32_t alpha_control;  // RB_COLORCONTROL
+      uint32_t vertex_color;
+      Shader* pixel_shader;
+      uint8_t expected[4];
+    };
+    auto swizzle = [](uint32_t x, uint32_t y, uint32_t z, uint32_t w) {
+      return x | (y << 3) | (z << 6) | (w << 9);
+    };
+    const uint32_t kXyzw = swizzle(0, 1, 2, 3);
+    Shader* texture = ps_texture.get();
+    // The texel is (255, 128, 0, 255); an alpha test compares with 0.5.
+    const Case cases[] = {
+        {"swizzle zyxw", swizzle(2, 1, 0, 3), 0, 0, 0xFFFFFFFF, texture, {0, 128, 255, 255}},
+        {"swizzle xyz1", swizzle(0, 1, 2, 5), 0, 0, 0xFFFFFFFF, texture, {255, 128, 0, 255}},
+        {"swizzle zyx1", swizzle(2, 1, 0, 5), 0, 0, 0xFFFFFFFF, texture, {0, 128, 255, 255}},
+        {"swizzle xxx1", swizzle(0, 0, 0, 5), 0, 0, 0xFFFFFFFF, texture, {255, 255, 255, 255}},
+        {"swizzle xxxx", swizzle(0, 0, 0, 0), 0, 0, 0xFFFFFFFF, texture, {255, 255, 255, 255}},
+        {"swizzle 000x", swizzle(4, 4, 4, 0), 0, 0, 0xFFFFFFFF, texture, {0, 0, 0, 255}},
+        {"swizzle yxzw (general)", swizzle(1, 0, 2, 3), 0, 0, 0xFFFFFFFF, texture,
+         {128, 255, 0, 255}},
+        {"exponent -1 (general)", kXyzw, -1, 0, 0xFFFFFFFF, texture, {128, 64, 0, 128}},
+        {"alpha > 0.5, fails", kXyzw, 0, 4 | 8, 0x40FFFFFF, texture, {0, 0, 64, 255}},
+        {"alpha > 0.5, passes", kXyzw, 0, 4 | 8, 0xFFFFFFFF, texture, {255, 128, 0, 255}},
+        {"1 / 0 * 0 + c0", kXyzw, 0, 0, 0xFFFFFFFF, ps_rcp.get(), {51, 102, 153, 255}},
+        {"pixel position", kXyzw, 0, 0, 0xFFFFFFFF, ps_param_gen.get(), {223, 212, 0, 0}},
+    };
+    for (uint32_t i = 0; i < 12; ++i) {
+      const Case& c = cases[i];
+      float x0 = -1.0f + float(i % 4) * 0.5f, y0 = 1.0f - float(i / 4) * (2.0f / 3.0f);
+      float x1 = x0 + 0.5f, y1 = y0 - 2.0f / 3.0f;
+      // The first (orange) texel only. Its own vertices: they are read when the
+      // frame is submitted.
+      uint32_t first = 16 + i * 4;
+      write_vertex(first + 0, x0, y0, c.vertex_color, 0.0f, 0.0f);
+      write_vertex(first + 1, x1, y0, c.vertex_color, 0.01f, 0.0f);
+      write_vertex(first + 2, x0, y1, c.vertex_color, 0.0f, 0.01f);
+      write_vertex(first + 3, x1, y1, c.vertex_color, 0.01f, 0.01f);
+      SetupBaseState(*regs);
+      SetVertexFetch(*regs, 0, kVertices + first * 28, 4 * 7);
+      xenos::xe_gpu_texture_fetch_t tf = {};
+      tf.type = xenos::FetchConstantType::kTexture;
+      tf.pitch = 2;
+      tf.tiled = 1;
+      tf.format = xenos::TextureFormat::k_8_8_8_8;
+      tf.endianness = xenos::Endian::k8in32;
+      tf.base_address = kTexture >> 12;
+      tf.size_2d.width = 63;
+      tf.size_2d.height = 63;
+      tf.swizzle = c.swizzle;
+      tf.exp_adjust = c.exp_adjust;
+      tf.mag_filter = xenos::TextureFilter::kPoint;
+      tf.min_filter = xenos::TextureFilter::kPoint;
+      tf.mip_filter = xenos::TextureFilter::kBaseMap;
+      tf.dimension = xenos::DataDimension::k2DOrStacked;
+      std::memcpy(&(*regs)[XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0 + 6 * 1], &tf, sizeof(tf));
+      (*regs)[XE_GPU_REG_RB_COLORCONTROL] = c.alpha_control;
+      SetFloat(*regs, XE_GPU_REG_RB_ALPHA_REF, 0.5f);
+      if (c.pixel_shader == ps_param_gen.get()) {
+        (*regs)[XE_GPU_REG_VGT_DRAW_INITIATOR] = uint32_t(xenos::PrimitiveType::kTriangleStrip);
+        (*regs)[XE_GPU_REG_PA_SU_SC_MODE_CNTL] = 1u << 2;  // clockwise is the front
+        // In register 1, over the vertex color. Red x / 1280, green y / 720.
+        (*regs)[XE_GPU_REG_SQ_PROGRAM_CNTL] |= 1u << 18;
+        (*regs)[XE_GPU_REG_SQ_CONTEXT_MISC] = 1u << 8;
+        SetFloat(*regs, XE_GPU_REG_SHADER_CONSTANT_256_X, 1.0f / 1280.0f);
+        SetFloat(*regs, XE_GPU_REG_SHADER_CONSTANT_256_X + 1, 1.0f / 720.0f);
+      } else {
+        const float c0[4] = {0.2f, 0.4f, 0.6f, 1.0f};
+        for (int j = 0; j < 4; ++j) {
+          SetFloat(*regs, XE_GPU_REG_SHADER_CONSTANT_256_X + j, c0[j]);
+        }
+      }
+      ok &= renderer.Draw(*regs, vs.get(), c.pixel_shader, xenos::PrimitiveType::kTriangleStrip, 4,
+                          nullptr);
+    }
+    SetupBaseState(*regs);
+    SetupResolve(*regs, memory, kRect, kFrontbuffer, false, 0);
+    ok &= renderer.Resolve(*regs);
+    fb = renderer.GetFrontbuffer(kFrontbuffer, &fb_width, &fb_height);
+    renderer.ReadbackTexture(fb, fb_width, fb_height, plume::RenderFormat::R8G8B8A8_UNORM, rgba);
+    WritePpm(out_dir / "frame5_state.ppm", rgba, fb_width, fb_height);
+    std::printf("frame 5 (state in pixel shaders):\n");
+    for (uint32_t i = 0; i < 12; ++i) {
+      ok &= CheckPixel(rgba, fb_width, (i % 4 * 320 + 160) * scale, (i / 4 * 240 + 120) * scale,
+                       cases[i].expected, 2, cases[i].what);
+    }
+  }
+
   const auto& s = renderer.stats();
   std::printf("stats: %u draws, %u skipped, %u resolves, %u pipelines, %u shaders, %u textures, %llu bytes uploaded\n",
               s.draws, s.draws_skipped, s.resolves, s.pipelines_created, s.shaders_compiled,

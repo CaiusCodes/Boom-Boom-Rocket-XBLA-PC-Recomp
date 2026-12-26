@@ -29,6 +29,7 @@
 #include <rex/graphics/register_file.h>
 #include <rex/graphics/xenos.h>
 
+#include "native_draw_info.h"
 #include "plume_render_interface.h"
 
 namespace rex::graphics {
@@ -143,6 +144,8 @@ class NativeRenderer {
   uint32_t AllocateTextureIndex();
   void FreeTextureIndexDeferred(uint32_t index);
   uint8_t* AllocatePool(uint32_t size, uint32_t* offset_out);
+  // Points the shaders at the constants of a draw in the current pool.
+  void SetDrawConstants(const PushConstants& offsets);
   bool StageUpload(const void* data, uint64_t size, plume::RenderBuffer** buffer_out,
                    uint64_t* offset_out);
 

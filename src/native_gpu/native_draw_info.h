@@ -15,7 +15,9 @@ namespace bbr::native_gpu {
 //   set 1: t0.. bindless Texture2D array
 //   set 2: s0.. sampler array
 //   set 3: t0.. bindless Texture3D array
-//   push constants (space 3, b0): kPushConstantWords uints
+//   Direct3D 12: root constant buffers b0 (DrawInfo), b1 (vertex shader float
+//          constants) and b2 (pixel shader float constants) in space 0
+//   Vulkan (the test bench): push constants with their offsets in the pool
 constexpr uint32_t kSetMemory = 0;
 constexpr uint32_t kSetTextures = 1;
 constexpr uint32_t kSetSamplers = 2;
@@ -33,14 +35,20 @@ constexpr uint32_t kTextureFlagVolume = 8u;  // the index is in the Texture3D ar
 // Bits 8-15: host texels per guest texel (the resolution scale for textures
 // rendered by the GPU, else 1).
 
-// Push constants: byte offsets into the constant pool.
+// Byte offsets into the constant pool: push constants on Vulkan, the root
+// constant buffers on Direct3D 12.
 struct PushConstants {
   uint32_t vs_float_offset;  // packed float constants of the vertex shader
   uint32_t ps_float_offset;  // packed float constants of the pixel shader
   uint32_t draw_offset;      // DrawInfo words
   uint32_t reserved;
 };
-constexpr uint32_t kPushConstantWords = 4;
+// Root constant buffers, in the order the pipeline layout adds them.
+constexpr uint32_t kRootDrawInfo = 0;
+constexpr uint32_t kRootVertexFloats = 1;
+constexpr uint32_t kRootPixelFloats = 2;
+// Direct3D 12 constant buffer placement.
+constexpr uint32_t kConstantAlignment = 256;
 
 // Texture slots: pixel shader bindings use 0-15, vertex shader bindings 16-31.
 constexpr uint32_t kTextureSlotsPerStage = 16;
@@ -51,7 +59,6 @@ constexpr uint32_t kFlags = 0;
 constexpr uint32_t kNdcScale = 1;   // 3 floats
 constexpr uint32_t kNdcOffset = 4;  // 3 floats
 constexpr uint32_t kAlphaRef = 7;   // float
-constexpr uint32_t kAlphaFunc = 8;  // xenos::CompareFunction
 // bits 0-3 index format (0 auto, 1 16-bit, 2 32-bit), 4-5 endian,
 // 8-11 index remap (VertexRemap)
 constexpr uint32_t kIndexInfo = 9;
@@ -63,7 +70,6 @@ constexpr uint32_t kPointSize = 14;     // 2 floats: default diameter x, y (gues
 constexpr uint32_t kPointMinMax = 16;   // 2 floats: min/max diameter
 constexpr uint32_t kPointToNdc = 18;    // 2 floats: guest pixel diameter -> NDC radius
 constexpr uint32_t kColorExpBias = 20;  // 4 floats: multiplier per render target
-constexpr uint32_t kParamGen = 24;      // register index for ps_param_gen, or ~0
 constexpr uint32_t kResolutionScale = 25;  // float: host pixels per guest pixel
 constexpr uint32_t kBoolConstants = 32;    // 8 words
 constexpr uint32_t kLoopConstants = 40;    // 32 words
@@ -80,8 +86,6 @@ constexpr uint32_t kWNotReciprocal = 1u << 2;
 constexpr uint32_t kPrimitivePolygonal = 1u << 3;
 constexpr uint32_t kPrimitiveLine = 1u << 4;
 constexpr uint32_t kNdcYDown = 1u << 5;  // host NDC +Y points down (Vulkan)
-// 1 << (8 + i): convert color i from linear to gamma at the end
-constexpr uint32_t kGammaColor0 = 1u << 8;
 }  // namespace draw_flag
 
 // kIndexInfo remap modes (VertexShaderVariant::kNormal only).

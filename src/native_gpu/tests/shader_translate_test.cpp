@@ -59,12 +59,17 @@ int main(int argc, char** argv) {
     b.AddInstr(Alu(/*kMax*/ 2, 62, 0xF, true, R(1), R(1)));
     // max o0, r2, r2 (export 0)
     b.AddInstr(Alu(/*kMax*/ 2, 0, 0xF, true, R(2), R(2)));
-    ok &= Translate("vs_color", xenos::ShaderType::kVertex, b.Build(), 0, out_dir);
+    ok &= Translate("vs_color", xenos::ShaderType::kVertex, b.Build(),
+                    HlslShaderTranslator::MakeVertexModification(VertexShaderVariant::kNormal, 1,
+                                                                 false),
+                    out_dir);
     ok &= Translate("vs_color_points", xenos::ShaderType::kVertex, b.Build(),
-                    HlslShaderTranslator::MakeVertexModification(VertexShaderVariant::kPointSprite),
+                    HlslShaderTranslator::MakeVertexModification(VertexShaderVariant::kPointSprite, 1,
+                                                                 true),
                     out_dir);
     ok &= Translate("vs_color_rect", xenos::ShaderType::kVertex, b.Build(),
-                    HlslShaderTranslator::MakeVertexModification(VertexShaderVariant::kRectangle),
+                    HlslShaderTranslator::MakeVertexModification(VertexShaderVariant::kRectangle, 0,
+                                                                 false),
                     out_dir);
   }
 
@@ -73,7 +78,8 @@ int main(int argc, char** argv) {
     ShaderBuilder b;
     b.AddCf(CfExec(1, 1, 0, true));
     b.AddInstr(Alu(/*kMul*/ 1, 0, 0xF, true, R(0), C(0)));
-    ok &= Translate("ps_color", xenos::ShaderType::kPixel, b.Build(), 0, out_dir);
+    ok &= Translate("ps_color", xenos::ShaderType::kPixel, b.Build(),
+                    PixelShaderState().ToModification(), out_dir);
   }
 
   // Pixel shader: oC0 = tex0(interpolator 1.xy) * interpolator 0.
@@ -82,7 +88,8 @@ int main(int argc, char** argv) {
     b.AddCf(CfExec(1, 2, 0b01, true));  // fetch, alu
     b.AddInstr(TFetch2D(2, 1, 0));
     b.AddInstr(Alu(/*kMul*/ 1, 0, 0xF, true, R(2), R(0)));
-    ok &= Translate("ps_texture", xenos::ShaderType::kPixel, b.Build(), 0, out_dir);
+    ok &= Translate("ps_texture", xenos::ShaderType::kPixel, b.Build(),
+                    PixelShaderState().ToModification(), out_dir);
   }
 
   // Pixel shader with a conditional exec (bool constant 3) to exercise the
@@ -96,7 +103,8 @@ int main(int argc, char** argv) {
     b.AddInstr(Alu(2, 1, 0xF, false, C(1), C(1)));
     b.AddInstr(Alu(2, 1, 0xF, false, R(0), R(0)));
     b.AddInstr(Alu(2, 0, 0xF, true, R(1), R(1)));
-    ok &= Translate("ps_condexec", xenos::ShaderType::kPixel, b.Build(), 0, out_dir);
+    ok &= Translate("ps_condexec", xenos::ShaderType::kPixel, b.Build(),
+                    PixelShaderState().ToModification(), out_dir);
   }
 
   return ok ? 0 : 1;

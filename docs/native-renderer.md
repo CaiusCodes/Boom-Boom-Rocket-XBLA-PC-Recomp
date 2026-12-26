@@ -21,6 +21,14 @@ did not finish.
   into HLSL (built on the SDK's `ShaderTranslator` analysis), compiled at run
   time with `d3dcompiler_47.dll` (DXBC, SM 5.1). The Linux test bench compiles
   the same HLSL to SPIR-V with glslang.
+- Shader cost matters on small integrated GPUs. Per-draw constants are root
+  constant buffers, not buffer loads. State that would add work to every pixel
+  (alpha test, `ps_param_gen`, how a fetched texel is swizzled) is compiled
+  into the pixel shader (`PixelShaderState`, the shader modification), so one
+  guest shader can have several host versions. Vertex shaders write only the
+  interpolators the pixel shader has. Pixel shaders use plain multiplications;
+  reciprocals and logarithms are limited to finite values instead, so that zero
+  times them stays zero as on the Xenos.
 - No EDRAM: render targets are host textures keyed by EDRAM base and format; a
   resolve is a texture copy to a texture keyed by its guest address, and later
   texture fetches from that address use it directly.
@@ -56,8 +64,8 @@ cmake --preset win-amd64-release -DBBR_NATIVE_RENDERER=ON
 
 Works (tested in the cloud on Linux, software Vulkan, at 1x and 3x):
 hand-built frames with a triangle, a tiled checkerboard texture on a
-triangle strip, additive point sprites and an indexed quad list, with
-resolves and clears (`src/native_gpu/tests/renderer_test.cpp`).
+triangle strip, additive point sprites, an indexed quad list and the draw state
+compiled into pixel shaders, with resolves and clears (`src/native_gpu/tests/renderer_test.cpp`).
 
 Untested: everything on Windows/Direct3D 12 and the real game. The Windows
 files were compile-checked only.
