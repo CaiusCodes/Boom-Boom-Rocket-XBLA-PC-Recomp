@@ -27,7 +27,7 @@ The project header/API patch uses GPU ABI 2; keep host and plugin versions match
 The executable's translated PPC code is separate from these SDK libraries.
 
 This source export is pinned to ReXGlue and the dependency commits recorded in
-DEPENDENCY-PINS.txt, with only the 26 reviewed project SDK patch files applied.
+DEPENDENCY-PINS.txt, with only the project SDK patches in patches/sdk.json applied.
 It contains the SDK build sources needed to recreate the runtime, not a copy of
 the shared development SDK/install directory. No personal Git configs, old
 backups, build output, game packages, extracted assets or generated game source

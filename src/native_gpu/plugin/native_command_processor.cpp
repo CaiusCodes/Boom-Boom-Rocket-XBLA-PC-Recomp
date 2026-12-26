@@ -129,7 +129,7 @@ void NativeCommandProcessor::ShutdownContext() {
   plume_queue_.reset();
   plume_device_.reset();
   plume_interface_.reset();
-  // Shader objects hold translations made for the old renderer.
+  // CommandProcessor::ReinitializeContext forgets the active shaders for this.
   shaders_.clear();
   CommandProcessor::ShutdownContext();
 }

@@ -294,7 +294,7 @@
     {
       "file": "src/graphics/command_processor.cpp",
       "rawSha256": "08EB7127374D639D05476E9CDA9751D70E93C295BE9F2169EEE53A56B00D1B55",
-      "patchedSha256": "6B0DCD35AE99354B5AF07DF6AB2FCA3659C8A3BA76F5B887A948CCE61EF14E44",
+      "patchedSha256": "2DCEF9A4D531938BBD073742869F8C152245FC1B8381B99131350FE860384B7E",
       "edits": [
         {
           "index": 12,
@@ -330,6 +330,10 @@
           "insert": [
             "bool CommandProcessor::ReinitializeContext() {",
             "  ShutdownContext();",
+            "  // The backend has deleted its shaders. Draws are skipped until the guest loads",
+            "  // its next ones; the old pointers would be used after free.",
+            "  active_vertex_shader_ = nullptr;",
+            "  active_pixel_shader_ = nullptr;",
             "  return SetupContext();",
             "}",
             ""
@@ -2578,6 +2582,114 @@
             "  // CloseFileMappingHandle, and the named file would hold its RAM in /dev/shm",
             "  // until the next reboot.",
             "  shm_unlink(full_path.c_str());"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/core/timer_queue.cpp",
+      "rawSha256": "2053601689E690D21DE6952284B0D9247DC369FDD88199AB160E1947B009BD78",
+      "patchedSha256": "0D80EB362EC142936754E8549E3A3FA6A50F8C98154C4B2FA8131D7E32FB5525",
+      "edits": [
+        {
+          "index": 12,
+          "remove": 0,
+          "insert": [
+            "#include <atomic>",
+            "#include <chrono>",
+            "#include <condition_variable>"
+          ]
+        },
+        {
+          "index": 13,
+          "remove": 0,
+          "insert": [
+            "#include <mutex>"
+          ]
+        },
+        {
+          "index": 17,
+          "remove": 1,
+          "insert": []
+        },
+        {
+          "index": 29,
+          "remove": 0,
+          "insert": [
+            "// Sleeps until an item is published or the next timer is due. The library's",
+            "// spin_wait_strategy executes about 4,000 pause instructions before it first",
+            "// sleeps, and does so again after every timer: with the kernel's 1 ms timestamp",
+            "// timer that was a quarter of a core on a 2.3 GHz Kaby Lake (140 cycles each).",
+            "// (The library's own blocking_wait_strategy does not compile with a timeout.)",
+            "class SleepWaitStrategy {",
+            " public:",
+            "  dp::sequence_t wait_until_published(dp::sequence_t sequence, size_t count,",
+            "                                      const std::atomic<dp::sequence_t>* const sequences[]) {",
+            "    dp::sequence_t result = 0;",
+            "    std::unique_lock<std::mutex> lock(mutex_);",
+            "    published_.wait(lock, [&] { return IsPublished(sequence, count, sequences, result); });",
+            "    return result;",
+            "  }",
+            "",
+            "  template <typename Clock, typename Duration>",
+            "  dp::sequence_t wait_until_published(dp::sequence_t sequence, size_t count,",
+            "                                      const std::atomic<dp::sequence_t>* const sequences[],",
+            "                                      const std::chrono::time_point<Clock, Duration>& due) {",
+            "    if (due == (std::chrono::time_point<Clock, Duration>::max)()) {",
+            "      return wait_until_published(sequence, count, sequences);",
+            "    }",
+            "    dp::sequence_t result = 0;",
+            "    std::unique_lock<std::mutex> lock(mutex_);",
+            "    published_.wait_until(lock, due,",
+            "                          [&] { return IsPublished(sequence, count, sequences, result); });",
+            "    return result;",
+            "  }",
+            "",
+            "  void signal_all_when_blocking() {",
+            "    // Taken so that no waiter is between its check and its sleep.",
+            "    { std::lock_guard<std::mutex> lock(mutex_); }",
+            "    published_.notify_all();",
+            "  }",
+            "",
+            " private:",
+            "  static bool IsPublished(dp::sequence_t sequence, size_t count,",
+            "                          const std::atomic<dp::sequence_t>* const sequences[],",
+            "                          dp::sequence_t& result) {",
+            "    result = dp::minimum_sequence_after(sequence, count, sequences);",
+            "    return dp::difference(result, sequence) >= 0;",
+            "  }",
+            "",
+            "  std::mutex mutex_;",
+            "  std::condition_variable published_;",
+            "};",
+            ""
+          ]
+        },
+        {
+          "index": 144,
+          "remove": 3,
+          "insert": [
+            "  SleepWaitStrategy wait_strategy_;",
+            "  dp::multi_threaded_claim_strategy<SleepWaitStrategy> claim_strategy_;",
+            "  dp::sequence_barrier<SleepWaitStrategy> consumed_;"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "src/system/xthread.cpp",
+      "rawSha256": "928B633B494CB85F0F34BF0EEDD17554D27555ADC3F542519EA097EE7FF3547F",
+      "patchedSha256": "C8C2CACC2970DDC99224C90973E67B639AB93F0679D44649E158EBEA9597F923",
+      "edits": [
+        {
+          "index": 901,
+          "remove": 1,
+          "insert": [
+            "    // Once: this runs for every vblank and every GPU interrupt.",
+            "    static std::atomic_flag warned = ATOMIC_FLAG_INIT;",
+            "    if (!warned.test_and_set(std::memory_order_relaxed)) {",
+            "      REXSYS_WARN(\"Too few processor cores for guest thread affinities; Windows places them\");",
+            "    }"
           ]
         }
       ]

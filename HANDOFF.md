@@ -624,6 +624,12 @@ Test on a PC before a release. The BSD notice for the adapted code is in
   three, this version uses Classic without changing `bbr_renderer`.
 - `cmake/version_info.cmake`: company, product and version details for the DLLs
   (`Build-Sdk.ps1` hands it to the SDK). Its version must match `src/game.rc`.
+- SDK patches from a player's logs (Pentium 4417U, HD 610, 2026-12-24):
+  `CommandProcessor::ReinitializeContext` forgets the active shaders, which a
+  Render Scale change has just deleted (0xC0000005 in rexgpu-native.dll);
+  `timer_queue.cpp` sleeps until the next timer instead of spinning (a quarter
+  of a core there); the "too few processor cores" warning is logged once, not
+  for every vblank.
 - `src/intro_skip.cpp` (`sub_820A3FB0`, `sub_820A3DA8`): the UI clock runs 16x
   until the title screen is requested (safety stop after 45 s). Off by
   default and hidden (no menu row) since 2026-11-29 at the owner's request;
