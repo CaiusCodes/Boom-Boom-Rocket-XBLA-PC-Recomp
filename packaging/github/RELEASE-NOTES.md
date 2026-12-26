@@ -40,6 +40,9 @@ graphics, sound, music or other game data.
 
 - Windows 11: unit tests and launcher checks passed. Render Scale was changed
   quickly dozens of times with both renderers without a crash.
+- Steam Deck: the native Linux build plays a song at normal speed, and changing
+  Render Scale quickly didn't crash it.
+- Updating over v0.9.3 kept saves, settings and imported assets on both.
 - Not yet tested on Intel graphics.
 - Executables are unsigned, so some antivirus programs may still flag them.
 
@@ -56,5 +59,6 @@ Supplied-file SHA-256 checksums are inside resources/SHA256SUMS.txt.
 
 ```text
 17020E3DA0320F86340C7F81B905A991EE7F71B745744ACF395AE35C7647185C  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.3a.zip
+D4C6DEC80015762801AD7775F30483A5DEF81E1A23CB7D7DDC1DB54012FF80D7  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.3a-linux-x86_64.tar.gz
 CA10861FBEBDC9CFD3A1CAD47A860402AE08B2123F2E3B2144B782BBAD033A01  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.3a-Dependency-Source.zip
 ```
