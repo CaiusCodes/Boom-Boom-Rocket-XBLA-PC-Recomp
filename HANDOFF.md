@@ -339,10 +339,11 @@ Focused automated checks (run after SDK/codegen/configure):
 
 ```powershell
 ./tools/Test-Launcher.ps1 -AssetsDirectory './private/input'
-cmake --build --preset win-amd64-release --target bbr_input_tests bbr_profile_tests bbr_timing_tests bbr_multiplayer_tests --parallel 4
+cmake --build --preset win-amd64-release --target bbr_input_tests bbr_profile_tests bbr_timing_tests bbr_judge_tests bbr_multiplayer_tests --parallel 4
 ./out/build/win-amd64-release/bbr_input_tests.exe
 ./out/build/win-amd64-release/bbr_profile_tests.exe
 ./out/build/win-amd64-release/bbr_timing_tests.exe
+./out/build/win-amd64-release/bbr_judge_tests.exe
 ./out/build/win-amd64-release/bbr_multiplayer_tests.exe ("./out/multiplayer-tests/" + [Guid]::NewGuid().ToString('N'))
 ```
 
@@ -581,7 +582,29 @@ landed ~19 ms later and Perfects got harder. `src/judge_span.cpp` replaces a
 span narrower than 0.85/60 s with the 60 FPS one, `[now - 2/60, now - 1/60]`
 (`0x821BE9C8` = this frame), for the call only, so judging and Timing Offset
 feel the same at any rate. Note selection (`64EA8`) still uses the game's own
-span. Still to check in play: firework particles and menu animations at 120
+span.
+
+Below ~52 FPS (a slow PC; issue #6's Intel HD 610 runs songs at 23-25) the
+same code went wrong three ways (2026-12-26, `src/judge_timing.h`, unit test
+`bbr_judge_tests`): presses were graded a whole frame early; the rocket update
+`sub_82081C18` (counts each rocket's time left `+0x40` down by the frame time,
+grades it through `66700` at 0, a miss while `+11` is still 2) ran out a rocket
+before a press made in time but read on the next frame could take it; and that
+miss was graded against the two-frame-old span, which at 23 FPS often still
+holds T, so the game showed "Perfect" (and counted a Perfect) for a rocket it
+scored as missed. Also, press matching (`64EA8`, f1 = the previous frame's
+song time, must be inside the rocket's window) dropped presses made early in
+the window but read a frame later. Now, below ~52 FPS only: presses are
+matched at the middle of their frame, 1/120 back (the previous frame's time at
+60), kept inside the window's end; a pressed rocket is graded against a
+1/60 s span on the middle of its press frame, 1/60 back (exactly the game's
+span at 60); an unpressed rocket gets one more frame while its window was still
+open 1/60 s after the last frame (as at 60); a miss is graded a whole target
+width away, so it shows Missed. Between ~52 and ~70 FPS the game's own code
+runs. Checked in play with a test-only trace and autoplayer (not committed) at
+60, 30, 23 and 15 FPS (Hard): no Perfect misses, the late end of the window
+back at T + W/2 - 1/60, no early presses dropped, grades by press time as at
+60. Still to check in play: firework particles and menu animations at 120
 and 240.
 
 The Resolution row's own scale (720p 1x, 1080p/1440p 2x, 4K 3x) is now used
