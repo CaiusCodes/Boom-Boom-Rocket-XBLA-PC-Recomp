@@ -17,7 +17,8 @@
   Classic, this version switches them back to Plume once; you can choose
   Classic again in the settings file.
 - **Fewer reasons for antivirus false alarms.** The game's DLLs now carry
-  version details, and one library that was never used is gone.
+  version details, and a library that was never used is gone. If you update over
+  an older version, you can delete the leftover `TracyClient.dll`.
 
 ## Install / update
 
@@ -50,3 +51,10 @@ graphics, sound, music or other game data.
   library source/licences, for developers and licence compliance, not play.
 
 Supplied-file SHA-256 checksums are inside resources/SHA256SUMS.txt.
+
+### Download SHA-256
+
+```text
+17020E3DA0320F86340C7F81B905A991EE7F71B745744ACF395AE35C7647185C  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.3a.zip
+CA10861FBEBDC9CFD3A1CAD47A860402AE08B2123F2E3B2144B782BBAD033A01  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.3a-Dependency-Source.zip
+```
