@@ -412,9 +412,9 @@ class BoomBoomRocketApp : public rex::ReXApp {
     }
   }
 
-  // Graphics page rows 4-9 (Frame Rate, Render Scale, Upscaling,
-  // Anti-Aliasing, Texture Filter, Aspect Ratio). Guest thread. All apply at
-  // once.
+  // Graphics page rows 4-10 (Frame Rate, Render Scale, Upscaling,
+  // Anti-Aliasing, Texture Filter, Aspect Ratio, Low Effects). Guest thread.
+  // All apply at once.
   static void SetPcGraphicsChoice(uint32_t pc_row, uint32_t choice) {
     BoomBoomRocketApp* app = current_instance_;
     const bbr::GraphicsRow* row = bbr::GraphicsRowFor(pc_row);
@@ -430,6 +430,7 @@ class BoomBoomRocketApp : public rex::ReXApp {
       // The presenter's paint settings belong to the UI thread.
       app->app_context().CallInUIThreadDeferred([] { ReloadPresenterFromUIThread(); });
     }
+    // bbr_low_effects is read by the renderer every frame,
     // swap_post_effect applies through the SDK's change callback,
     // anisotropic_override is read for every draw and frame_rate_limit by
     // the guest vblank clock on its next tick.
@@ -1431,14 +1432,17 @@ class BoomBoomRocketApp : public rex::ReXApp {
     return lines;
   }
 
-  // Graphics > Frame Rate labels (setup/PcStrings.txt lines 194-197),
+  // Graphics > Frame Rate labels (setup/PcStrings.txt lines 194-197) and Low
+  // Effects (198-199),
   // after the Player Name strings so no earlier ID moves. 60, 120 and 240 FPS
   // and Unlimited reuse the IDS_PC_FRAME_* lines near the top.
   static std::u16string FrameLimitStrings() {
     return u"\r\nIDS_PC_FRAME_RATE = Frame Rate"
            u"\r\nIDS_PC_FRAME_MONITOR = Display"
            u"\r\nIDS_PC_FRAME_90 = 90 FPS"
-           u"\r\nIDS_PC_FRAME_180 = 180 FPS";
+           u"\r\nIDS_PC_FRAME_180 = 180 FPS"
+           u"\r\nIDS_PC_LOW_EFFECTS = Low Effects"
+           u"\r\nIDS_PC_LOW_EFFECTS_HELP = Turns off background blur and glow. Faster on weak graphics chips.";
   }
 
   // The game loads its text once, at startup, so IDS_PC_NAME_SAVED is set

@@ -273,9 +273,18 @@ int main() {
     const auto* aa_row=bbr::GraphicsRowFor(7);
     const auto* filter_row=bbr::GraphicsRowFor(8);
     const auto* aspect_row=bbr::GraphicsRowFor(9);
-    Check(limit_row && scale_row && upscale_row && aa_row && filter_row && aspect_row &&
-          !bbr::GraphicsRowFor(3) && !bbr::GraphicsRowFor(10),
-          "Settings rows 4-9 are the graphics rows; Show FPS and Reset are not");
+    const auto* low_row=bbr::GraphicsRowFor(10);
+    Check(limit_row && scale_row && upscale_row && aa_row && filter_row && aspect_row && low_row &&
+          !bbr::GraphicsRowFor(3) && !bbr::GraphicsRowFor(bbr::kGraphicsResetRow),
+          "Settings rows 4-10 are the graphics rows; Show FPS and Reset are not");
+    Check(std::string(low_row->setting)=="bbr_low_effects" && low_row->count==2 &&
+          low_row->choices[0].text_id==bbr::text::kOff && low_row->choices[1].text_id==bbr::text::kOn &&
+          bbr::ChoiceIndex(*low_row,"false")==0 && bbr::ChoiceIndex(*low_row,"true")==1 &&
+          bbr::ChoiceIndex(*low_row,"maybe")==0,
+          "Low Effects offers Off (default) and On");
+    Check(bbr::GraphicsRowShown(bbr::kLowEffectsRow,true) && !bbr::GraphicsRowShown(bbr::kLowEffectsRow,false) &&
+          bbr::GraphicsRowShown(9,false) && bbr::GraphicsRowShown(bbr::kGraphicsResetRow,false),
+          "Low Effects is shown only with Plume");
     Check(std::string(limit_row->setting)=="frame_rate_limit" && limit_row->count==7 &&
           bbr::ChoiceIndex(*limit_row,"60")==0 && bbr::ChoiceIndex(*limit_row,"90")==1 &&
           bbr::ChoiceIndex(*limit_row,"120")==2 && bbr::ChoiceIndex(*limit_row,"180")==3 &&
@@ -349,6 +358,8 @@ int main() {
             key_for(bbr::text::kFrame90)=="IDS_PC_FRAME_90" &&
             key_for(bbr::text::kFrame180)=="IDS_PC_FRAME_180" &&
             key_for(bbr::text::kFrame240)=="IDS_PC_FRAME_240" &&
+            key_for(bbr::text::kLowEffects)=="IDS_PC_LOW_EFFECTS" &&
+            key_for(bbr::text::kLowEffectsHelp)=="IDS_PC_LOW_EFFECTS_HELP" &&
             std::find(keys.begin(),keys.end(),std::string(bbr::kGraphicsTitleKey))!=keys.end(),
             "graphics label IDs match their lines in PcStrings.txt");
     }
@@ -359,13 +370,21 @@ int main() {
             std::string(bytes.begin(),bytes.end())=="..IDS_PCGRAPH..IDS_OPTION..IDS_PCGRAPH",
             "Graphics page swaps only whole Settings title keys");
     }
-    bool rows_ordered=true;
-    for(uint32_t row=1;row<bbr::kSettingsRowCount;++row) {
-      rows_ordered &= bbr::SettingsRowY(row)-bbr::SettingsRowY(row-1)>=24.f;
+    for(const bool plume:{true,false}) {
+      bool rows_ordered=true;
+      float previous=-1.f;
+      for(uint32_t row=0;row<bbr::kSettingsRowCount;++row) {
+        if(!bbr::GraphicsRowShown(row,plume)) continue;
+        const float y=bbr::SettingsRowY(row,plume);
+        if(previous>=0.f) rows_ordered &= y-previous>=26.f && y-previous<=30.f;  // no gap
+        previous=y;
+      }
+      Check(rows_ordered && bbr::SettingsRowY(0,plume)>=80.f && previous+26.f<=430.f,
+            plume ? "twelve Graphics page rows stay apart and inside the 640x480 menu"
+                  : "without Low Effects the eleven rows close up, as before");
     }
-    Check(rows_ordered && bbr::SettingsRowY(0)>=80.f &&
-          bbr::SettingsRowY(bbr::kSettingsRowCount-1)+26.f<=430.f,
-          "eleven Graphics page rows stay apart and inside the 640x480 menu");
+    Check(bbr::SettingsRowY(bbr::kGraphicsResetRow,false)==116.f+28.f*10.f,
+          "with Classic the rows sit where they did before Low Effects");
     bool render_default=false, effect_default=false;
     for(const auto& setting:bbr::kGraphicsDefaults) {
       render_default |= std::string(setting.name)=="bbr_render_scale" && std::string(setting.value)=="1";

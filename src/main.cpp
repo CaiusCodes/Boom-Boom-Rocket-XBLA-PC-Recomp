@@ -101,12 +101,8 @@ REXCVAR_DEFINE_INT32(bbr_render_scale, bbr::kRenderScaleDefault, "BBR/Display",
                      "4K 3x); 1, 2 or 3 renders at that multiple of 1280x720")
     .range(0, bbr::kRenderScaleMax);
 REXCVAR_DEFINE_BOOL(bbr_low_effects, false, "BBR/Display",
-                    "Low Effects for weak graphics chips (native renderer only): leaves out "
-                    "depth of field, glow and the water ripples; the picture stays sharp");
-REXCVAR_DEFINE_INT32(bbr_low_effects_mask, 7, "BBR/Debug",
-                     "Which effects Low Effects leaves out: 1 depth of field, 2 glow, "
-                     "4 water ripples (add them up)")
-    .range(0, 7);
+                    "Graphics > Low Effects: turns off background blur and glow, faster on "
+                    "weak graphics chips (Plume renderer only)");
 
 // Set while the Graphics page loads the Settings script, so its title key is
 // swapped (see BBR_PatchUiScriptChunk). Guest UI thread only.
@@ -215,12 +211,14 @@ void BBR_SetPcResolution(
       scale);
 }
 
-// PC rows built by the generated hook (recomp.2): 0-10 on the Graphics page
-// (see graphics_options.h for 4-9; 10 is Reset), 11 (Run Setup), 12 (Check
-// for Updates) and 13 (Player Name, between Music and Help; see
-// player_name_options.h) on the Settings page.
-static constexpr uint32_t kRunSetupRow = 11, kCheckUpdatesRow = 12, kPlayerNameRow = 13;
-float BBR_SettingsRowY(uint32_t row) { return bbr::SettingsRowY(row); }
+// PC rows built by the generated hook (recomp.2): 0-11 on the Graphics page
+// (see graphics_options.h for 4-10; 10 is Low Effects, shown only with Plume,
+// 11 is Reset), 12 (Run Setup), 13 (Check for Updates) and 14 (Player Name,
+// between Music and Help; see player_name_options.h) on the Settings page.
+static constexpr uint32_t kRunSetupRow = 12, kCheckUpdatesRow = 13, kPlayerNameRow = 14;
+static_assert(bbr::kGraphicsResetRow + 1 == kRunSetupRow);
+bool BBR_PcRowShown(uint32_t row) { return bbr::GraphicsRowShown(row, bbr::boot_native.load()); }
+float BBR_SettingsRowY(uint32_t row) { return bbr::SettingsRowY(row, bbr::boot_native.load()); }
 float BBR_RunSetupRowY(float help_y) { return bbr::RunSetupRowY(help_y); }
 float BBR_CheckUpdatesRowY(float help_y) { return bbr::CheckUpdatesRowY(help_y); }
 // Player Name normally takes Help's original y (the hook moves Help down);

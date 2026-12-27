@@ -195,3 +195,5 @@ IDS_PC_FRAME_RATE = Frame Rate
 IDS_PC_FRAME_MONITOR = Display
 IDS_PC_FRAME_90 = 90 FPS
 IDS_PC_FRAME_180 = 180 FPS
+IDS_PC_LOW_EFFECTS = Low Effects
+IDS_PC_LOW_EFFECTS_HELP = Turns off background blur and glow. Faster on weak graphics chips.

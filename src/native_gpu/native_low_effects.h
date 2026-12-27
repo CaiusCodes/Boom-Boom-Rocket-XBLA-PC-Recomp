@@ -9,7 +9,10 @@
 //     are skipped; the final composite (27B0) keeps its sharp term only.
 //   glow: the bright-pass downsample (8752) is skipped and the last pass
 //     (644B) keeps the frame without the added bloom.
-//   water ripples: the animated normal map (0AA0) is replaced by a flat one.
+//
+// (Water ripples were measured too and cost nothing worth saving, so they
+// stay.) Only the Plume renderer has this; the Graphics row is hidden with
+// Classic.
 //
 // Everything else (HUD, menus, fades, fireworks, rockets) is drawn as usual.
 // Off, nothing changes: no shader, draw or resolve is touched.
@@ -23,8 +26,7 @@ namespace bbr::native_gpu::low_effects {
 enum : uint32_t {
   kDepthOfField = 1u << 0,
   kGlow = 1u << 1,
-  kWater = 1u << 2,
-  kAll = kDepthOfField | kGlow | kWater,
+  kAll = kDepthOfField | kGlow,
 };
 
 // The effects to leave out this frame (0 = Low Effects off). Read once per

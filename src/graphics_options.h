@@ -1,5 +1,5 @@
 #pragma once
-// Graphics rows in the game's Settings screen (PC rows 4-9) and the low-end
+// Graphics rows in the game's Settings screen (PC rows 4-10) and the low-end
 // defaults. Pure data and functions, so the mapping from a row choice to a
 // runtime setting can be tested without the runtime. The generated Settings
 // hook (patches/generated.json, recomp.2) asks for titles, choices and the
@@ -43,6 +43,7 @@ inline int32_t ParseInt(std::string_view text, int32_t fallback) {
 // ID is 0x11D + its line number. Never reorder or remove lines.
 namespace text {
 inline constexpr uint32_t kOff = 0x4A;  // The game's own "Off".
+inline constexpr uint32_t kOn = 0xDD;   // The game's own "On".
 inline constexpr uint32_t kRenderScale = 0x16E;
 inline constexpr uint32_t kAuto = 0x16F;  // Old Render Scale Auto label; unused.
 inline constexpr uint32_t k1x = 0x170;
@@ -83,6 +84,10 @@ inline constexpr uint32_t kFrameRate = 0x1DE;
 inline constexpr uint32_t kFrameMonitor = 0x1DF;  // "Display (<Hz>)", set at startup
 inline constexpr uint32_t kFrame90 = 0x1E0;
 inline constexpr uint32_t kFrame180 = 0x1E1;
+// Low Effects (after the Frame Rate labels). The help line is in the string
+// table for a help area; the Graphics page has none yet.
+inline constexpr uint32_t kLowEffects = 0x1E2;
+inline constexpr uint32_t kLowEffectsHelp = 0x1E3;
 }  // namespace text
 
 struct GraphicsChoice {
@@ -97,10 +102,10 @@ struct GraphicsRow {
   std::array<GraphicsChoice, 7> choices;
 };
 
-// PC rows 4-9, in Settings order. Choice 0 is the default and is shown for
+// PC rows 4-10, in Settings order. Choice 0 is the default and is shown for
 // any value the row does not list.
 inline constexpr uint32_t kFirstGraphicsRow = 4;
-inline constexpr std::array<GraphicsRow, 6> kGraphicsRows{{
+inline constexpr std::array<GraphicsRow, 7> kGraphicsRows{{
     // frame_rate_limit (SDK, guest vblank clock): the game draws one frame
     // per guest vblank, so this is its frame rate. 60 is the Xbox 360's rate
     // and the default; -1 follows the display's refresh, 0 is unlimited. With
@@ -131,14 +136,27 @@ inline constexpr std::array<GraphicsRow, 6> kGraphicsRows{{
        {text::kAspect4x3, "4:3"},
        {text::kAspect21x9, "21:9"},
        {text::kAspect32x9, "32:9"}}}},
+    // bbr_low_effects: Plume only (native_gpu/native_low_effects.h); the row is
+    // not shown with Classic (GraphicsRowShown).
+    {"bbr_low_effects", text::kLowEffects, 2,
+     {{{text::kOff, "false"}, {text::kOn, "true"}}}},
 }};
+
+// Low Effects is PC row 10, Reset Display Settings row 11.
+inline constexpr uint32_t kLowEffectsRow = 10;
+inline constexpr uint32_t kGraphicsResetRow = 11;
+
+// Whether a Graphics page row is shown: Low Effects only with Plume.
+inline bool GraphicsRowShown(uint32_t pc_row, bool plume) {
+  return pc_row != kLowEffectsRow || plume;
+}
 
 // Frame Rate's Display label for a refresh rate in Hz ("Display" if unknown).
 inline std::string DisplayChoiceText(uint32_t hz) {
   return hz > 1 && hz < 1000 ? "Display (" + std::to_string(hz) + ")" : "Display";
 }
 
-// Row 4-9 → table entry, or nullptr.
+// Row 4-10 → table entry, or nullptr.
 inline const GraphicsRow* GraphicsRowFor(uint32_t pc_row) {
   if (pc_row < kFirstGraphicsRow || pc_row >= kFirstGraphicsRow + kGraphicsRows.size()) {
     return nullptr;
@@ -162,17 +180,23 @@ inline uint32_t ChoiceIndex(const GraphicsRow& row, std::string_view value) {
 
 // Vertical position (640x480 menu space) of row `row` on the Graphics page
 // (Help & Options > Graphics): Display Mode, Resolution, VSync, Show FPS, the
-// six rows above, then Reset Display Settings. The game's own Settings
-// spacing is 30; eleven rows use 28 (116 + 28 per row) so the last still ends
-// near y 422, above the button hints. These numbers live here rather than in
-// the generated patch so they can be tuned after an in-game check without new
-// patch hashes.
-inline constexpr uint32_t kSettingsRowCount = 11;
+// seven rows above, then Reset Display Settings. The game's own Settings
+// spacing is 30; the Graphics page packs its rows closer so the last still
+// ends above the button hints: eleven rows (Classic, no Low Effects row) at
+// 116 + 28 per row, twelve at 106 + 27 per row. A row that isn't shown
+// leaves no gap. These numbers live here rather than in the generated patch
+// so they can be tuned after an in-game check without new patch hashes.
+inline constexpr uint32_t kSettingsRowCount = 12;
 inline constexpr float kSettingsFirstRowY = 116.f;
 inline constexpr float kSettingsRowSpacing = 30.f;  // Settings page (native step)
 inline constexpr float kGraphicsRowSpacing = 28.f;
-inline float SettingsRowY(uint32_t row) {
-  return kSettingsFirstRowY + kGraphicsRowSpacing * float(std::min(row, kSettingsRowCount - 1));
+inline constexpr float kGraphicsFirstRowYAll = 106.f;
+inline constexpr float kGraphicsRowSpacingAll = 27.f;
+inline float SettingsRowY(uint32_t row, bool plume = true) {
+  row = std::min(row, kSettingsRowCount - 1);
+  if (plume) return kGraphicsFirstRowYAll + kGraphicsRowSpacingAll * float(row);
+  if (row > kLowEffectsRow) --row;
+  return kSettingsFirstRowY + kGraphicsRowSpacing * float(row);
 }
 
 // The Settings page's PC rows: Run Setup sits one row below the game's own
@@ -219,7 +243,7 @@ struct GraphicsDefault {
   const char* name;
   const char* value;
 };
-inline constexpr std::array<GraphicsDefault, 9> kGraphicsDefaults{{
+inline constexpr std::array<GraphicsDefault, 10> kGraphicsDefaults{{
     {"frame_rate_limit", "60"},
     {"bbr_render_scale", "1"},
     {"present_effect", "bilinear"},
@@ -229,6 +253,7 @@ inline constexpr std::array<GraphicsDefault, 9> kGraphicsDefaults{{
     {"present_cas_additional_sharpness", "0"},
     {"present_fsr_sharpness_reduction", "0.2"},
     {"bbr_aspect_ratio", "16:9"},
+    {"bbr_low_effects", "false"},
 }};
 
 }  // namespace bbr
