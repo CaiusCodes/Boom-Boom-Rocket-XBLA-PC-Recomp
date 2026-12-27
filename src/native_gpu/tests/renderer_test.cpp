@@ -829,8 +829,8 @@ int main(int argc, char** argv) {
     finish_frame("frame8_moved.ppm");
     ok &= CheckPixel(rgba, fb_width, 640 * scale, 360 * scale, yellow, 2, "moved into view");
 
-    // A slab from far on the left to far on the right, one unit high: 16 pieces
-    // of 128 triangles, of which the middle ones are in view.
+    // A slab from far on the left to far on the right, one unit high: 32 pieces
+    // of 64 triangles, of which the middle ones are in view.
     for (const bool quads : {false, true}) {
       const uint32_t kSlabVertices = kVertices + 0x40000, kSlabIndices = kList + 0x4000;
       uint32_t slab_count = 0;

@@ -260,6 +260,9 @@ bool NativePresentD3D12::CopyToGuestOutput(ID3D12Resource* source,
   }
   barriers[barrier_count++] = Transition(dest, kDestIdle, D3D12_RESOURCE_STATE_RENDER_TARGET);
   list_->ResourceBarrier(barrier_count, barriers);
+  // All of it is drawn (the presenter makes it this size). A new render target
+  // must be initialized first.
+  list_->DiscardResource(dest, nullptr);
 
   ID3D12DescriptorHeap* heaps[] = {heap_.Get()};
   list_->SetDescriptorHeaps(1, heaps);

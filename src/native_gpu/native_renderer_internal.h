@@ -146,7 +146,7 @@ struct NativeRenderer::CachedBounds {
   std::vector<AttributeBounds> pieces;
 
   // Whole triangles and whole quads.
-  static constexpr uint32_t kPieceIndices = 384;
+  static constexpr uint32_t kPieceIndices = 192;
 };
 
 struct NativeRenderer::FrameSlot {
