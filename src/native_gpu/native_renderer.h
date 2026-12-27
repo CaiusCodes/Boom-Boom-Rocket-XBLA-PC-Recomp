@@ -24,6 +24,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <rex/graphics/register_file.h>
@@ -64,6 +65,8 @@ struct NativeRendererStats {
   uint32_t draws = 0;
   uint32_t draws_skipped = 0;
   uint32_t draws_off_screen = 0;
+  uint64_t indices_drawn = 0;       // from index buffers
+  uint64_t indices_off_screen = 0;  // the rest of them
   uint32_t bounds_computed = 0;
   uint32_t resolves = 0;
   uint32_t pipelines_created = 0;
@@ -196,9 +199,9 @@ class NativeRenderer {
   // attribute, and which.
   bool GetLinearPosition(const rex::graphics::RegisterFile& regs,
                          rex::graphics::Shader* vertex_shader, LinearPosition* out);
-  // The box around the positions of an indexed draw, or nullptr if the guest
+  // The boxes around the positions of an indexed draw, or nullptr if the guest
   // keeps changing them.
-  const AttributeBounds* GetAttributeBounds(const rex::graphics::RegisterFile& regs,
+  const CachedBounds* GetAttributeBounds(const rex::graphics::RegisterFile& regs,
                                             const IndexInfo& index_info, uint32_t index_count,
                                             const CachedIndices& indices,
                                             const PositionAttribute& attribute);
@@ -274,6 +277,8 @@ class NativeRenderer {
   std::unordered_map<BoundsKey, std::unique_ptr<CachedBounds>, BoundsKeyHash> bounds_;
   std::unordered_map<uint64_t, std::unique_ptr<PositionProgram>> position_programs_;
   uint32_t frame_ = 0;
+  // What to draw of the host indices of a draw: first and count.
+  std::vector<std::pair<uint32_t, uint32_t>> index_ranges_;
 
   // Resolve blit (format conversion and exp bias), native_renderer.cpp.
   std::unique_ptr<plume::RenderShader> blit_vs_;

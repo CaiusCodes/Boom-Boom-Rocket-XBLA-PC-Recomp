@@ -268,9 +268,11 @@ void NativeCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontb
   if ((frames_ % 600) == 1) {
     const NativeRendererStats& s = renderer_->stats();
     REXLOG_INFO(
-        "Native renderer frame {}: draws {} (skipped {}), off screen {} ({} boxes), resolves {}, "
+        "Native renderer frame {}: draws {} (skipped {}), off screen {} ({} boxes), "
+        "indices {} (off screen {}), resolves {}, "
         "pipelines {}, shaders {} ({} from the disk cache), textures {}",
         frames_, s.draws, s.draws_skipped, s.draws_off_screen, s.bounds_computed,
+        s.indices_drawn, s.indices_off_screen,
         s.resolves, s.pipelines_created, s.shaders_compiled,
         compiler_ ? compiler_->hits() : 0, s.textures_uploaded);
   }

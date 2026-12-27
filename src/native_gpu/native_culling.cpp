@@ -466,30 +466,43 @@ void LinearPosition::Transform(const float attribute_value[4], float position_ou
   }
 }
 
-bool IsOutsideView(const LinearPosition& position, const AttributeBounds& bounds,
-                   const float ndc_scale[3], const float ndc_offset[3], bool depth_clip) {
+ViewVolume::ViewVolume(const LinearPosition& position, const float ndc_scale[3],
+                       const float ndc_offset[3], bool depth_clip) {
   const auto& rows = position.rows;
-  // The largest value of sign * axis + w_factor * W over the box is below zero
-  // when all of it is outside that plane.
-  auto outside = [&](uint32_t axis, float sign, float w_factor) {
-    float largest = 0.0f, magnitude = 0.0f;
+  auto add_side = [&](uint32_t axis, float sign, float w_factor) {
+    float* side = sides_[side_count_++];
     for (uint32_t i = 0; i < 5; ++i) {
-      const float c = sign * (rows[axis][i] * ndc_scale[axis] + rows[3][i] * ndc_offset[axis]) +
-                      w_factor * rows[3][i];
-      const float low = i < 4 ? c * bounds.min[i] : c;
-      const float high = i < 4 ? c * bounds.max[i] : c;
+      side[i] = sign * (rows[axis][i] * ndc_scale[axis] + rows[3][i] * ndc_offset[axis]) +
+                w_factor * rows[3][i];
+    }
+  };
+  for (uint32_t axis = 0; axis < 2; ++axis) {
+    add_side(axis, 1.0f, 1.0f);
+    add_side(axis, -1.0f, 1.0f);
+  }
+  if (depth_clip) {
+    add_side(2, 1.0f, 0.0f);
+    add_side(2, -1.0f, 1.0f);
+  }
+}
+
+bool ViewVolume::IsOutside(const AttributeBounds& bounds) const {
+  for (uint32_t n = 0; n < side_count_; ++n) {
+    const float* side = sides_[n];
+    // The largest value in the box.
+    float largest = side[4], magnitude = std::abs(side[4]);
+    for (uint32_t i = 0; i < 4; ++i) {
+      const float low = side[i] * bounds.min[i];
+      const float high = side[i] * bounds.max[i];
       largest += std::max(low, high);
       magnitude += std::max(std::abs(low), std::abs(high));
     }
     // The margin is for the different rounding on the GPU. NaN is not outside.
-    return largest < magnitude * -1.0e-5f;
-  };
-  for (uint32_t axis = 0; axis < 2; ++axis) {
-    if (outside(axis, 1.0f, 1.0f) || outside(axis, -1.0f, 1.0f)) {
+    if (largest < magnitude * -1.0e-5f) {
       return true;
     }
   }
-  return depth_clip && (outside(2, 1.0f, 0.0f) || outside(2, -1.0f, 1.0f));
+  return false;
 }
 
 }  // namespace bbr::native_gpu

@@ -4,8 +4,8 @@
 // The game sends its whole city every frame, and most of it is behind the
 // camera or beside the view. Nearly all of its vertex shaders compute the
 // position as a linear function of one vertex attribute (a matrix times the
-// position). For those, the box around a draw's vertices is enough to tell
-// that none of its triangles can be visible.
+// position). For those, the box around the vertices of a draw, or of a piece of
+// it, is enough to tell that none of its triangles can be visible.
 #pragma once
 
 #include <cstdint>
@@ -71,16 +71,26 @@ class PositionProgram {
   bool supported_ = true;
 };
 
-// The box around the attribute values of a draw.
+// A box around attribute values.
 struct AttributeBounds {
   float min[4] = {};
   float max[4] = {};
 };
 
-// Whether everything in the box is outside one side of the host's view volume.
-// The guest position must be in clip space (not divided by W). ndc_scale and
-// ndc_offset are what the vertex shader applies to it.
-bool IsOutsideView(const LinearPosition& position, const AttributeBounds& bounds,
-                   const float ndc_scale[3], const float ndc_offset[3], bool depth_clip);
+// The sides of the host's view volume as functions of the attribute, for one
+// draw. The guest position must be in clip space (not divided by W). ndc_scale
+// and ndc_offset are what the vertex shader applies to it.
+class ViewVolume {
+ public:
+  ViewVolume(const LinearPosition& position, const float ndc_scale[3], const float ndc_offset[3],
+             bool depth_clip);
+
+  // Whether everything in the box is outside one of the sides.
+  bool IsOutside(const AttributeBounds& bounds) const;
+
+ private:
+  uint32_t side_count_ = 0;
+  float sides_[6][5];  // negative is outside
+};
 
 }  // namespace bbr::native_gpu

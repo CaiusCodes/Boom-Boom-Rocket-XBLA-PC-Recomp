@@ -81,11 +81,9 @@ void NativeRenderer::BoundsWatchCallback(void* context, uint64_t) {
   static_cast<CachedBounds*>(context)->watched.store(false, std::memory_order_release);
 }
 
-const AttributeBounds* NativeRenderer::GetAttributeBounds(const RegisterFile& regs,
-                                                          const IndexInfo& index_info,
-                                                          uint32_t index_count,
-                                                          const CachedIndices& indices,
-                                                          const PositionAttribute& attribute) {
+const NativeRenderer::CachedBounds* NativeRenderer::GetAttributeBounds(
+    const RegisterFile& regs, const IndexInfo& index_info, uint32_t index_count,
+    const CachedIndices& indices, const PositionAttribute& attribute) {
   const xenos::xe_gpu_vertex_fetch_t fetch = regs.GetVertexFetch(attribute.fetch_constant);
   if (fetch.type != xenos::FetchConstantType::kVertex) {
     return nullptr;
@@ -110,7 +108,7 @@ const AttributeBounds* NativeRenderer::GetAttributeBounds(const RegisterFile& re
   }
   CachedBounds* cached = it->second.get();
   if (cached->watched.load(std::memory_order_acquire) && cached->index_hash == indices.hash) {
-    return cached->valid ? &cached->bounds : nullptr;
+    return cached->valid ? cached : nullptr;
   }
 
   // New or changed.
@@ -150,28 +148,38 @@ const AttributeBounds* NativeRenderer::GetAttributeBounds(const RegisterFile& re
     }
     memory_host_->RequestRange(uint32_t(start), uint32_t(end - start));
   }
-  AttributeBounds bounds;
-  std::fill(bounds.min, bounds.min + 4, INFINITY);
-  std::fill(bounds.max, bounds.max + 4, -INFINITY);
+  AttributeBounds empty;
+  std::fill(empty.min, empty.min + 4, INFINITY);
+  std::fill(empty.max, empty.max + 4, -INFINITY);
+  constexpr uint32_t kPieceIndices = CachedBounds::kPieceIndices;
+  cached->pieces.assign((index_count + kPieceIndices - 1) / kPieceIndices, empty);
   bool finite = true;
-  uint32_t previous = UINT32_MAX;
-  for (uint32_t index : index_scratch_) {
-    if (index == previous) continue;
-    previous = index;
+  for (uint32_t i = 0; i < index_count; ++i) {
     float value[4];
-    LoadAttribute(physical + key.vertex_base + index * stride, attribute, fetch.endian, value);
-    for (uint32_t i = 0; i < 4; ++i) {
-      finite &= std::isfinite(value[i]);
-      bounds.min[i] = std::min(bounds.min[i], value[i]);
-      bounds.max[i] = std::max(bounds.max[i], value[i]);
+    LoadAttribute(physical + key.vertex_base + index_scratch_[i] * stride, attribute, fetch.endian,
+                  value);
+    AttributeBounds& piece = cached->pieces[i / kPieceIndices];
+    for (uint32_t j = 0; j < 4; ++j) {
+      finite &= std::isfinite(value[j]);
+      piece.min[j] = std::min(piece.min[j], value[j]);
+      piece.max[j] = std::max(piece.max[j], value[j]);
     }
   }
   if (!finite) {
     return nullptr;
   }
-  cached->bounds = bounds;
+  cached->bounds = empty;
+  for (const AttributeBounds& piece : cached->pieces) {
+    for (uint32_t j = 0; j < 4; ++j) {
+      cached->bounds.min[j] = std::min(cached->bounds.min[j], piece.min[j]);
+      cached->bounds.max[j] = std::max(cached->bounds.max[j], piece.max[j]);
+    }
+  }
+  if (cached->pieces.size() < 2) {
+    cached->pieces.clear();
+  }
   cached->valid = true;
-  return &cached->bounds;
+  return cached;
 }
 
 bool NativeRenderer::GetSmallDrawRows(const RegisterFile& regs, const LinearPosition& position,

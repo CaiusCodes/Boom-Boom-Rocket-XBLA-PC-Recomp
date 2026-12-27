@@ -33,7 +33,9 @@ did not finish.
   index buffer is skipped when the box around its vertices is out of view, if
   its position is a linear function of one vertex attribute
   (`src/native_gpu/native_culling.cpp` works that out from the microcode and the
-  shader constants). The boxes are kept, and computed again when the guest
+  shader constants). Larger triangle and quad lists are also split into pieces
+  of 384 indices with a box each, and only those in view are drawn: the city
+  comes in slabs that reach across the whole map. The boxes are kept, and computed again when the guest
   changes the vertices (`native_draw_area.cpp`).
 - No EDRAM: render targets are host textures keyed by EDRAM base and format; a
   resolve is a texture copy to a texture keyed by its guest address, and later

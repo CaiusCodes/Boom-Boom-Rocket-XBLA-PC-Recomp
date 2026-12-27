@@ -141,6 +141,12 @@ struct NativeRenderer::CachedBounds {
   uint32_t changes = 0;  // in a row
   bool valid = false;
   AttributeBounds bounds;
+  // Of every kPieceIndices guest indices, for larger draws. The city is drawn
+  // in slabs of up to 20,000 triangles that reach from one end to the other.
+  std::vector<AttributeBounds> pieces;
+
+  // Whole triangles and whole quads.
+  static constexpr uint32_t kPieceIndices = 384;
 };
 
 struct NativeRenderer::FrameSlot {

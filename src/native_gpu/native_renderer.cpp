@@ -1126,6 +1126,7 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
 
   uint32_t index_size = 0;
   const CachedIndices* host_indices = nullptr;
+  index_ranges_.assign(1, {0, host_vertex_count});
   if (index_info && variant == VertexShaderVariant::kNormal) {
     host_indices = GetHostIndices(*index_info, index_count, remap,
                                   topology == plume::RenderPrimitiveTopology::TRIANGLE_STRIP ||
@@ -1135,13 +1136,42 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
     // Most of the game's scenes are out of view. Nothing below is needed for a
     // draw that can't be seen.
     LinearPosition position;
+    const CachedBounds* bounds = nullptr;
     if (GetLinearPosition(regs, vertex_shader, &position)) {
-      const AttributeBounds* bounds =
-          GetAttributeBounds(regs, *index_info, index_count, *host_indices, position.attribute);
-      if (bounds && IsOutsideView(position, *bounds, viewport_info.ndc_scale,
-                                  viewport_info.ndc_offset,
-                                  !regs.Get<reg::PA_CL_CLIP_CNTL>().clip_disable)) {
+      bounds = GetAttributeBounds(regs, *index_info, index_count, *host_indices,
+                                  position.attribute);
+    }
+    if (bounds) {
+      const ViewVolume view(position, viewport_info.ndc_scale, viewport_info.ndc_offset,
+                            !regs.Get<reg::PA_CL_CLIP_CNTL>().clip_disable);
+      bool visible = !view.IsOutside(bounds->bounds);
+      if (visible && !bounds->pieces.empty() &&
+          topology == plume::RenderPrimitiveTopology::TRIANGLE_LIST &&
+          remap != VertexRemap::kTriangleFan) {
+        // Keep the pieces in view, in order. Another draw call costs more than
+        // a piece, so a single one out of view between others stays.
+        const uint32_t piece_size = remap == VertexRemap::kQuadList
+                                        ? CachedBounds::kPieceIndices / 4 * 6
+                                        : CachedBounds::kPieceIndices;
+        index_ranges_.clear();
+        for (size_t i = 0; i < bounds->pieces.size(); ++i) {
+          const uint32_t first = uint32_t(i) * piece_size;
+          if (first >= host_vertex_count || view.IsOutside(bounds->pieces[i])) {
+            continue;
+          }
+          const uint32_t end = std::min(first + piece_size, host_vertex_count);
+          if (!index_ranges_.empty() &&
+              first - (index_ranges_.back().first + index_ranges_.back().second) <= piece_size) {
+            index_ranges_.back().second = end - index_ranges_.back().first;
+          } else {
+            index_ranges_.push_back({first, end - first});
+          }
+        }
+        visible = !index_ranges_.empty();
+      }
+      if (!visible) {
         ++stats_.draws_off_screen;
+        stats_.indices_off_screen += host_vertex_count;
         return true;
       }
     }
@@ -1514,7 +1544,12 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
   SetDrawConstants(push);
   if (host_indices) {
     BindIndexBuffer(host_indices->format);
-    cl->drawIndexedInstanced(host_vertex_count, 1, host_indices->first, 0, 0);
+    stats_.indices_off_screen += host_vertex_count;
+    for (const auto& [first, count] : index_ranges_) {
+      cl->drawIndexedInstanced(count, 1, host_indices->first + first, 0, 0);
+      stats_.indices_drawn += count;
+      stats_.indices_off_screen -= count;
+    }
   } else {
     cl->drawInstanced(host_vertex_count, 1, 0, 0);
   }

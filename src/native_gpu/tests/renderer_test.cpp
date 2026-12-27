@@ -829,6 +829,67 @@ int main(int argc, char** argv) {
     finish_frame("frame8_moved.ppm");
     ok &= CheckPixel(rgba, fb_width, 640 * scale, 360 * scale, yellow, 2, "moved into view");
 
+    // A slab from far on the left to far on the right, one unit high: 16 pieces
+    // of 128 triangles, of which the middle ones are in view.
+    for (const bool quads : {false, true}) {
+      const uint32_t kSlabVertices = kVertices + 0x40000, kSlabIndices = kList + 0x4000;
+      uint32_t slab_count = 0;
+      for (uint32_t i = 0; i <= 1024; ++i) {
+        for (uint32_t j = 0; j < 2; ++j) {
+          const uint32_t a = kSlabVertices + (i * 2 + j) * 28;
+          memory.WriteBEFloat(a, (float(i) / 1024.0f - 0.5f) * 80.0f);
+          memory.WriteBEFloat(a + 4, j ? -0.5f : 0.5f);
+          memory.WriteBEFloat(a + 8, 0.0f);
+          memory.WriteBE32(a + 16, i % 2 ? 0xFF00FFFF : 0xFFFF00FF);
+        }
+        if (i < 1024) {
+          const uint32_t v0 = i * 2;
+          if (quads) {
+            for (uint32_t v : {v0, v0 + 2, v0 + 3, v0 + 1}) {
+              memory.WriteIndex(kSlabIndices, slab_count++, false, v);
+            }
+          } else {
+            for (uint32_t v : {v0, v0 + 2, v0 + 3, v0, v0 + 3, v0 + 1}) {
+              memory.WriteIndex(kSlabIndices, slab_count++, false, v);
+            }
+          }
+        }
+      }
+      memory.GuestWrote(kSlabVertices, 2050 * 28);
+      memory.GuestWrote(kSlabIndices, slab_count * 2);
+      SetupBaseState(*regs);
+      SetupResolve(*regs, memory, kRect, kFrontbuffer, true, 0xFF400000);
+      renderer.Resolve(*regs);
+      SetupBaseState(*regs);
+      SetVertexFetch(*regs, 0, kSlabVertices, 2050 * 7);
+      for (int i = 0; i < 4; ++i) SetFloat(*regs, XE_GPU_REG_SHADER_CONSTANT_256_X + i, 1.0f);
+      (*regs)[XE_GPU_REG_PA_CL_CLIP_CNTL] = 1u << 19;
+      set_matrices(0.0f, 0.0f, 5.0f);
+      NativeRenderer::IndexInfo index_info{xenos::IndexFormat::kInt16, xenos::Endian::k8in16,
+                                           kSlabIndices};
+      const uint64_t drawn = renderer.stats().indices_drawn;
+      const uint64_t off_screen = renderer.stats().indices_off_screen;
+      ok &= renderer.Draw(
+          *regs, vs_matrix.get(), ps_color.get(),
+          quads ? xenos::PrimitiveType::kQuadList : xenos::PrimitiveType::kTriangleList, slab_count,
+          &index_info);
+      const uint64_t now_drawn = renderer.stats().indices_drawn - drawn;
+      const uint64_t now_off = renderer.stats().indices_off_screen - off_screen;
+      const bool counts_ok = now_drawn + now_off == 6144 && now_drawn >= 768 && now_drawn <= 1536;
+      std::printf("  slab of %s: %u of 6144 indices drawn: %s\n", quads ? "quads" : "triangles",
+                  uint32_t(now_drawn), counts_ok ? "ok" : "WRONG");
+      ok &= counts_ok;
+      finish_frame(quads ? "frame8_slab_quads.ppm" : "frame8_slab.ppm");
+      uint32_t holes = 0;
+      for (uint32_t x = 0; x < fb_width; ++x) {
+        const uint8_t* pixel = &rgba[(size_t(fb_height / 2) * fb_width + x) * 4];
+        holes += pixel[0] != 255;
+      }
+      std::printf("  %u holes in it: %s\n", holes, holes ? "WRONG" : "ok");
+      ok &= !holes;
+      ok &= CheckPixel(rgba, fb_width, 640 * scale, 100 * scale, background, 2, "above it");
+    }
+
     // Random matrices: the position against plain maths, and a box that is out
     // of view has no visible corner.
     PositionProgram program(*vs_matrix);
@@ -855,7 +916,8 @@ int main(int argc, char** argv) {
       }
       const float scale_ndc[3] = {next(2.0f), next(2.0f), 1.0f};
       const float offset_ndc[3] = {next(0.5f), next(0.5f), 0.0f};
-      const bool is_outside = IsOutsideView(position, bounds, scale_ndc, offset_ndc, true);
+      const bool is_outside =
+          ViewVolume(position, scale_ndc, offset_ndc, true).IsOutside(bounds);
       outside += is_outside;
       for (uint32_t point = 0; point < 27; ++point) {
         const uint32_t steps[3] = {point % 3, point / 3 % 3, point / 9};
