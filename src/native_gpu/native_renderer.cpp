@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <utility>
 
 #include <rex/graphics/pipeline/shader/shader.h>
 #include <rex/graphics/registers.h>
@@ -17,6 +18,7 @@
 
 #include "hlsl_shader_translator.h"
 #include "native_draw_info.h"
+#include "native_low_effects.h"
 #include "native_renderer_internal.h"
 #include "shader_compiler.h"
 
@@ -552,6 +554,8 @@ void NativeRenderer::Submit(bool wait) {
   if (!wait) {
     ++frame_;
     ++g_trace_frame_number;
+    low_effects_ = low_effects::ReadMask();
+    skip_next_resolve_copy_ = false;
   }
   if (!recording_) {
     return;
@@ -697,8 +701,11 @@ void NativeRenderer::SetDrawConstants(const PushConstants& offsets) {
 // Shaders and pipelines.
 
 plume::RenderShader* NativeRenderer::GetShader(Shader* shader, uint64_t modification) {
+  const uint32_t patch = shader->type() == xenos::ShaderType::kPixel
+                             ? low_effects::PatchId(shader->ucode_data_hash(), low_effects_)
+                             : 0;
   uint64_t key = shader->ucode_data_hash() ^ (modification * 0x9E3779B97F4A7C15ull) ^
-                 (uint64_t(shader->type()) << 63);
+                 (uint64_t(shader->type()) << 63) ^ (uint64_t(patch) * 0xD6E8FEB86659FD93ull);
   auto it = shaders_.find(key);
   if (it != shaders_.end()) {
     return it->second->shader.get();
@@ -713,6 +720,10 @@ plume::RenderShader* NativeRenderer::GetShader(Shader* shader, uint64_t modifica
   if (translation->is_valid()) {
     const auto& bin = translation->translated_binary();
     std::string hlsl(bin.begin(), bin.end());
+    if (patch && !low_effects::PatchHlsl(shader->ucode_data_hash(), low_effects_, &hlsl)) {
+      std::fprintf(stderr, "[native_gpu] low effects: shader %016llX not changed\n",
+                   (unsigned long long)shader->ucode_data_hash());
+    }
     if (const char* dump_dir = std::getenv("NATIVE_GPU_DUMP_SHADERS")) {
       char name[512];
       std::snprintf(name, sizeof(name), "%s/%016llX_%llu.%s.hlsl", dump_dir,
@@ -974,6 +985,15 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
     ++stats_.draws_skipped;
     if (TraceThisFrame()) std::fprintf(stderr, "[native_gpu] trace skip line %d prim %u count %u edram_mode %u\n", __LINE__, uint32_t(prim_type), index_count, uint32_t(regs.Get<reg::RB_MODECONTROL>().edram_mode));
     return true;
+  }
+  if (low_effects_ && pixel_shader) {
+    const low_effects::DrawAction action =
+        low_effects::ForPixelShader(pixel_shader->ucode_data_hash(), low_effects_);
+    if (action != low_effects::DrawAction::kDraw) {
+      skip_next_resolve_copy_ = action == low_effects::DrawAction::kSkipWithResolveCopy;
+      ++stats_.draws_skipped;
+      return true;
+    }
   }
   BeginRecording();
 
@@ -1662,6 +1682,9 @@ void NativeRenderer::ApplyDepthOnlyDrawToColor(const RegisterFile& regs, Shader*
 
 bool NativeRenderer::Resolve(const RegisterFile& regs) {
   BeginRecording();
+  // Low Effects skipped the draw into this surface: what the copy would write
+  // is still in the destination from the copy before.
+  const bool skip_copy = std::exchange(skip_next_resolve_copy_, false);
   auto copy_control = regs.Get<reg::RB_COPY_CONTROL>();
   auto surface_info = regs.Get<reg::RB_SURFACE_INFO>();
   uint32_t pitch = surface_info.surface_pitch;
@@ -1776,7 +1799,7 @@ bool NativeRenderer::Resolve(const RegisterFile& regs) {
       ResolvedTexture* dest = GetResolvedTexture(dest_base, dest_format,
                                                  std::max(uint32_t(dest_pitch.copy_dest_pitch), uint32_t(x1)),
                                                  std::max(uint32_t(dest_pitch.copy_dest_height), uint32_t(y1)));
-      if (dest) {
+      if (dest && !skip_copy) {
         uint32_t offset;
         uint32_t* words = reinterpret_cast<uint32_t*>(AllocatePool(32, &offset));
         std::memset(words, 0, 32);

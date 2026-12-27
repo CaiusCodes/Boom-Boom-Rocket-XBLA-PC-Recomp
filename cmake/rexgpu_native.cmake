@@ -49,6 +49,7 @@ set(REXGPU_NATIVE_SOURCES
 
     ${_native}/hlsl_shader_translator.cpp
     ${_native}/native_culling.cpp
+    ${_native}/native_low_effects.cpp
     ${_native}/native_draw_area.cpp
     ${_native}/native_indices.cpp
     ${_native}/native_renderer.cpp

@@ -100,6 +100,13 @@ REXCVAR_DEFINE_INT32(bbr_render_scale, bbr::kRenderScaleDefault, "BBR/Display",
                      "Render scale: 0 follows the Resolution setting (720p 1x, 1080p/1440p 2x, "
                      "4K 3x); 1, 2 or 3 renders at that multiple of 1280x720")
     .range(0, bbr::kRenderScaleMax);
+REXCVAR_DEFINE_BOOL(bbr_low_effects, false, "BBR/Display",
+                    "Low Effects for weak graphics chips (native renderer only): leaves out "
+                    "depth of field, glow and the water ripples; the picture stays sharp");
+REXCVAR_DEFINE_INT32(bbr_low_effects_mask, 7, "BBR/Debug",
+                     "Which effects Low Effects leaves out: 1 depth of field, 2 glow, "
+                     "4 water ripples (add them up)")
+    .range(0, 7);
 
 // Set while the Graphics page loads the Settings script, so its title key is
 // swapped (see BBR_PatchUiScriptChunk). Guest UI thread only.

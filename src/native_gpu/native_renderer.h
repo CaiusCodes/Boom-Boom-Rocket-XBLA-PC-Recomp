@@ -278,6 +278,10 @@ class NativeRenderer {
   std::unordered_map<BoundsKey, std::unique_ptr<CachedBounds>, BoundsKeyHash> bounds_;
   std::unordered_map<uint64_t, std::unique_ptr<PositionProgram>> position_programs_;
   uint32_t frame_ = 0;
+  // Effects left out (low_effects::k*), read each frame; and whether the
+  // next resolve's copy is skipped with the draw before it.
+  uint32_t low_effects_ = 0;
+  bool skip_next_resolve_copy_ = false;
   // What to draw of the host indices of a draw: first and count.
   std::vector<std::pair<uint32_t, uint32_t>> index_ranges_;
 
