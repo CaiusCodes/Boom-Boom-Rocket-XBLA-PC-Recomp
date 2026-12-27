@@ -1498,7 +1498,7 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
     LinearPosition position;
     int32_t draw_top, draw_bottom;
     if (any_clears && index_count <= kMaxSmallDrawVertices &&
-        variant != VertexShaderVariant::kPointSprite && primitive_polygonal &&
+        (primitive_polygonal || variant == VertexShaderVariant::kRectangle) &&
         GetLinearPosition(regs, vertex_shader, &position) &&
         GetSmallDrawRows(regs, position, index_info, index_count,
                          variant == VertexShaderVariant::kRectangle, words, viewport.y,
@@ -1922,6 +1922,7 @@ void NativeRenderer::FlushClears(RenderTarget* target, int32_t top, int32_t bott
       continue;
     }
     slot().command_list->clearColor(attachment, c.color, &rect, 1);
+    stats_.rows_cleared += uint32_t(rect.bottom - rect.top);
     if (c.rect.top < rect.top) {
       rest.push_back({plume::RenderRect(c.rect.left, c.rect.top, c.rect.right, rect.top), c.color});
     }

@@ -69,6 +69,7 @@ struct NativeRendererStats {
   uint64_t indices_off_screen = 0;  // the rest of them
   uint32_t bounds_computed = 0;
   uint32_t resolves = 0;
+  uint64_t rows_cleared = 0;  // of color targets, on the host
   uint32_t pipelines_created = 0;
   uint32_t shaders_compiled = 0;
   uint32_t textures_uploaded = 0;

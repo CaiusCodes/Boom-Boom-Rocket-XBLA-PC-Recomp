@@ -953,6 +953,7 @@ int main(int argc, char** argv) {
     SetupBaseState(*regs);
     SetupResolve(*regs, memory, kRect, kFrontbuffer, true, 0xFF00FF00);
     renderer.Resolve(*regs);
+    const uint64_t cleared = renderer.stats().rows_cleared;
     // Top right, bottom right, bottom left: the top left corner is implied.
     write_vertex(1700, 0.5f, 0.25f, 0xFF0000FF, 0.0f, 0.0f);
     write_vertex(1701, 0.5f, -0.25f, 0xFF0000FF, 0.0f, 0.0f);
@@ -962,6 +963,12 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 4; ++i) SetFloat(*regs, XE_GPU_REG_SHADER_CONSTANT_256_X + i, 1.0f);
     ok &= renderer.Draw(*regs, vs.get(), ps_color.get(), xenos::PrimitiveType::kRectangleList, 3,
                         nullptr);
+    const uint32_t rows = uint32_t(renderer.stats().rows_cleared - cleared);
+    // It has 180, and up to as many again are for where the fourth corner might
+    // be.
+    const bool rows_ok = rows >= 180 * scale && rows <= 364 * scale;
+    std::printf("  %u rows cleared for it, of 720: %s\n", rows / scale, rows_ok ? "ok" : "WRONG");
+    ok &= rows_ok;
     finish_frame("frame9_rectangle.ppm");
     const uint8_t red[4] = {255, 0, 0, 255}, green[4] = {0, 255, 0, 255};
     ok &= CheckPixel(rgba, fb_width, 322 * scale, 272 * scale, red, 2, "implied corner");
