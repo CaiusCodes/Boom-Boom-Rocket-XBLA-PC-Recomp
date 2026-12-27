@@ -36,7 +36,7 @@ app = open(root + "/src/boom_boom_rocket_app.h", encoding="utf-8").read()
 block = re.search(r"const std::u16string pc_strings\s*=([\s\S]*?);", app).group(1)
 native = "".join(m.replace(B + "r", CR).replace(B + "n", LF) for m in re.findall(r'u"([^"]*)"', block))
 full = open(root + "/setup/PcStrings.txt", encoding="utf-8", newline="").read().replace(CR + LF, LF).replace(LF, CR + LF)
-if not full.startswith(native) or full.rstrip(CR + LF).count(LF) + 1 != 197:
+if not full.startswith(native) or full.rstrip(CR + LF).count(LF) + 1 != 199:
     sys.exit("setup/PcStrings.txt does not match the native PC string table.")
 PY
 
