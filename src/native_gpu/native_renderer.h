@@ -29,6 +29,7 @@
 #include <rex/graphics/register_file.h>
 #include <rex/graphics/xenos.h>
 
+#include "native_culling.h"
 #include "native_draw_info.h"
 #include "plume_render_interface.h"
 
@@ -62,6 +63,8 @@ class MemoryHost {
 struct NativeRendererStats {
   uint32_t draws = 0;
   uint32_t draws_skipped = 0;
+  uint32_t draws_off_screen = 0;
+  uint32_t bounds_computed = 0;
   uint32_t resolves = 0;
   uint32_t pipelines_created = 0;
   uint32_t shaders_compiled = 0;
@@ -124,6 +127,11 @@ class NativeRenderer {
   struct ResolvedTexture;
   struct CachedTexture;
   struct CachedIndices;
+  struct CachedBounds;
+  struct BoundsKey;
+  struct BoundsKeyHash {
+    size_t operator()(const BoundsKey& key) const;
+  };
   struct FrameSlot;
   struct ShaderEntry;
   struct PipelineKey;
@@ -182,6 +190,24 @@ class NativeRenderer {
   void FlushIndexUploads();
   void BindIndexBuffer(plume::RenderFormat format);
   static void IndexWatchCallback(void* context, uint64_t argument);
+
+  // What of the screen a draw covers (native_draw_area.cpp).
+  // Whether the position of the draw's vertices is a linear function of an
+  // attribute, and which.
+  bool GetLinearPosition(const rex::graphics::RegisterFile& regs,
+                         rex::graphics::Shader* vertex_shader, LinearPosition* out);
+  // The box around the positions of an indexed draw, or nullptr if the guest
+  // keeps changing them.
+  const AttributeBounds* GetAttributeBounds(const rex::graphics::RegisterFile& regs,
+                                            const IndexInfo& index_info, uint32_t index_count,
+                                            const CachedIndices& indices,
+                                            const PositionAttribute& attribute);
+  // The host rows a draw of a few vertices covers. False if it can't tell.
+  bool GetSmallDrawRows(const rex::graphics::RegisterFile& regs, const LinearPosition& position,
+                        const IndexInfo* index_info, uint32_t index_count, bool is_rectangle_list,
+                        const uint32_t* draw_words, float viewport_top, float viewport_height,
+                        int32_t* top_out, int32_t* bottom_out);
+  static void BoundsWatchCallback(void* context, uint64_t argument);
 
   // Textures (native_textures.cpp).
   // Returns an index in the Texture2D array, or with *volume_out set, in the
@@ -245,6 +271,9 @@ class NativeRenderer {
   std::unordered_map<uint64_t, std::unique_ptr<CachedIndices>> indices_;
   std::vector<PendingCopy> pending_index_copies_;
   std::vector<uint32_t> index_scratch_;
+  std::unordered_map<BoundsKey, std::unique_ptr<CachedBounds>, BoundsKeyHash> bounds_;
+  std::unordered_map<uint64_t, std::unique_ptr<PositionProgram>> position_programs_;
+  uint32_t frame_ = 0;
 
   // Resolve blit (format conversion and exp bias), native_renderer.cpp.
   std::unique_ptr<plume::RenderShader> blit_vs_;

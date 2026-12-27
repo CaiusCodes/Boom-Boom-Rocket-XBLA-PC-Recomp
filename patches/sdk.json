@@ -2046,13 +2046,22 @@
     {
       "file": "src/ui/d3d12/d3d12_presenter.cpp",
       "rawSha256": "1763E91F87470754C3943E0E2443A59FA8848F816EE8F4937D08C0D3174DD502",
-      "patchedSha256": "257DA6C26A4152F7EE88E6094B2B9F1E2797788F2B41105D1CEC2513BE554E5D",
+      "patchedSha256": "DB4C92A6482DA6FF859DCD6B7AAD44E45653262ACA6BB995DB8715842E6D28FE",
       "edits": [
         {
           "index": 25,
           "remove": 0,
           "insert": [
             "#include <rex/system/interfaces/graphics.h>"
+          ]
+        },
+        {
+          "index": 520,
+          "remove": 1,
+          "insert": [
+            "    // BBR: the native renderer draws into it instead of using compute.",
+            "    guest_output_resource_new_desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS |",
+            "                                           D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;"
           ]
         },
         {

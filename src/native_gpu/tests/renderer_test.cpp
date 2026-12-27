@@ -700,6 +700,217 @@ int main(int argc, char** argv) {
     ok &= CheckPixel(rgba, fb_width, 900 * scale, 400 * scale, blue, 2, "large: never cleared");
   }
 
+  // Frame 8: draws that are out of view are skipped. The position is
+  // projection * (world * position), in two steps as the game does it.
+  {
+    std::unique_ptr<Shader> vs_matrix;
+    {
+      const uint32_t kXxxx = AluSwizzle(0, 0, 0, 0), kYyyy = AluSwizzle(1, 1, 1, 1);
+      const uint32_t kZzzz = AluSwizzle(2, 2, 2, 2);
+      ShaderBuilder b;
+      b.AddCf(CfExec(2, 6, 0b0101, false));
+      b.AddCf(CfExec(8, 6, 0, false));
+      b.AddCf(CfExec(14, 2, 0, true));
+      b.AddInstr(VFetch(1, 0, 0, 0, /*k_32_32_32_FLOAT*/ 57, 7, 0, true));
+      b.AddInstr(VFetch(2, 0, 0, 0, /*k_8_8_8_8*/ 6, 7, 4, true));
+      // World rows c4..c6: r3.xyz = dp3 + w.
+      b.AddInstr(Alu(/*kDp3*/ 16, 3, 1, false, R(1), C(4)));
+      b.AddInstr(Alu(/*kDp3*/ 16, 3, 2, false, R(1), C(5)));
+      b.AddInstr(Alu(/*kDp3*/ 16, 3, 4, false, C(6), R(1)));
+      b.AddInstr(Alu(/*kAdd*/ 0, 3, 7, false, R(3), C(7)));
+      // Projection columns c0..c3.
+      b.AddInstr(Alu(/*kMul*/ 1, 4, 0xF, false, R(3, kYyyy), C(1)));
+      b.AddInstr(Alu(/*kMad*/ 11, 4, 0xF, false, R(3, kXxxx), C(0), R(4)));
+      b.AddInstr(Alu(/*kMad*/ 11, 4, 0xF, false, C(2), R(3, kZzzz), R(4)));
+      b.AddInstr(Alu(/*kAdd*/ 0, 5, 0xF, false, R(4), C(3)));
+      // Not part of the position, and not linear.
+      b.AddInstr(Alu(/*kMul*/ 1, 6, 0xF, false, R(3), R(3)));
+      b.AddInstr(Alu(/*kMax*/ 2, 1, 0xF, true, R(6), R(6)));
+      b.AddInstr(Alu(/*kMax*/ 2, 62, 0xF, true, R(5), R(5)));
+      b.AddInstr(Alu(/*kMax*/ 2, 0, 0xF, true, R(2), R(2)));
+      vs_matrix = MakeShader(xenos::ShaderType::kVertex, b.Build(), 0x7777);
+    }
+    std::printf("frame 8 (draws out of view):\n");
+    const uint32_t kFirst = 1600;
+    const uint32_t kList = kMeshIndices + 0x80000;
+    auto write_mesh = [&](float centre_x) {
+      for (uint32_t i = 0; i < 81; ++i) {
+        const float x = centre_x - 0.5f + float(i % 9) * 0.125f;
+        const float y = 0.5f - float(i / 9) * 0.125f;
+        write_vertex(kFirst + i, x, y, 0xFF00FFFF, 0.0f, 0.0f);
+        memory.WriteBEFloat(kVertices + (kFirst + i) * 28 + 8, 0.0f);
+      }
+      memory.GuestWrote(kVertices + kFirst * 28, 81 * 28);
+    };
+    uint32_t count = 0;
+    for (uint32_t y = 0; y < 8; ++y) {
+      for (uint32_t x = 0; x < 8; ++x) {
+        const uint32_t a = y * 9 + x;
+        for (uint32_t i : {a, a + 1, a + 10, a, a + 10, a + 9}) {
+          memory.WriteIndex(kList, count++, false, i);
+        }
+      }
+    }
+    memory.GuestWrote(kList, count * 2);
+    // World: a translation. Projection: 90 degrees, near 1, far 101.
+    auto set_matrices = [&](float x, float y, float z) {
+      const float constants[8][4] = {{1, 0, 0, 0},           {0, 1, 0, 0}, {0, 0, 1.01f, 1},
+                                     {0, 0, -1.01f, 0},      {1, 0, 0, 0}, {0, 1, 0, 0},
+                                     {0, 0, 1, 0},           {x, y, z, 0}};
+      for (uint32_t i = 0; i < 32; ++i) {
+        SetFloat(*regs, XE_GPU_REG_SHADER_CONSTANT_000_X + i, constants[i / 4][i % 4]);
+      }
+    };
+    auto draw = [&](float x, float y, float z) {
+      SetupBaseState(*regs);
+      SetVertexFetch(*regs, 0, kVertices + kFirst * 28, 81 * 7);
+      for (int i = 0; i < 4; ++i) SetFloat(*regs, XE_GPU_REG_SHADER_CONSTANT_256_X + i, 1.0f);
+      (*regs)[XE_GPU_REG_PA_CL_CLIP_CNTL] = 1u << 19;  // depth from 0 to W
+      set_matrices(x, y, z);
+      NativeRenderer::IndexInfo index_info{xenos::IndexFormat::kInt16, xenos::Endian::k8in16,
+                                           kList};
+      const uint32_t skipped = renderer.stats().draws_off_screen;
+      ok &= renderer.Draw(*regs, vs_matrix.get(), ps_color.get(), xenos::PrimitiveType::kTriangleList,
+                          count, &index_info);
+      return renderer.stats().draws_off_screen != skipped;
+    };
+    struct Place {
+      const char* what;
+      float x, y, z;
+      bool visible;
+    };
+    // At depth z, x and y from -z to z are in view. The mesh is 1x1.
+    const Place places[] = {
+        {"in the middle", 0, 0, 5, true},      {"left, just in view", -5.4f, 0, 5, true},
+        {"left", -5.6f, 0, 5, false},          {"right, just in view", 5.4f, 0, 5, true},
+        {"right", 5.6f, 0, 5, false},          {"above, just in view", 0, 5.4f, 5, true},
+        {"above", 0, 5.6f, 5, false},          {"below, just in view", 0, -5.4f, 5, true},
+        {"below", 0, -5.6f, 5, false},         {"too near", 0, 0, 0.9f, false},
+        {"behind", 0, 0, -5, false},           {"far, just in view", 0, 0, 100, true},
+        {"too far", 0, 0, 102, false}};
+    memory.watching = true;
+    write_mesh(0.0f);
+    SetupBaseState(*regs);
+    SetupResolve(*regs, memory, kRect, kFrontbuffer, true, 0xFF400000);
+    renderer.Resolve(*regs);
+    const uint32_t computed = renderer.stats().bounds_computed;
+    for (const Place& place : places) {
+      const bool skipped = draw(place.x, place.y, place.z);
+      std::printf("  %-28s %s: %s\n", place.what, skipped ? "skipped" : "drawn",
+                  skipped != place.visible ? "ok" : "WRONG");
+      ok &= skipped != place.visible;
+    }
+    finish_frame("frame8_places.ppm");
+    const uint8_t yellow[4] = {255, 255, 0, 255}, background[4] = {0, 0, 64, 255};
+    ok &= CheckPixel(rgba, fb_width, 640 * scale, 360 * scale, yellow, 2, "in the middle");
+    ok &= CheckPixel(rgba, fb_width, 5 * scale, 360 * scale, yellow, 2, "left, just in view");
+    ok &= CheckPixel(rgba, fb_width, 1274 * scale, 360 * scale, yellow, 2, "right, just in view");
+    ok &= CheckPixel(rgba, fb_width, 640 * scale, 2 * scale, yellow, 2, "above, just in view");
+    ok &= CheckPixel(rgba, fb_width, 640 * scale, 717 * scale, yellow, 2, "below, just in view");
+    ok &= CheckPixel(rgba, fb_width, 300 * scale, 200 * scale, background, 2, "nothing here");
+    const uint32_t now = renderer.stats().bounds_computed - computed;
+    std::printf("  %u bounds computed, want 1: %s\n", now, now == 1 ? "ok" : "WRONG");
+    ok &= now == 1;
+
+    // The guest moves the vertices themselves into and out of view.
+    SetupBaseState(*regs);
+    SetupResolve(*regs, memory, kRect, kFrontbuffer, true, 0xFF400000);
+    renderer.Resolve(*regs);
+    for (uint32_t i = 0; i < 24; ++i) {
+      // Goes on after the bounds are given up: then it's always drawn.
+      write_mesh(i % 2 ? 100.0f : 0.0f);
+      const bool skipped = draw(0, 0, 5);
+      if (skipped && !(i % 2)) {
+        std::printf("  visible draw %u skipped: WRONG\n", i);
+        ok = false;
+      }
+      renderer.Submit(false);
+    }
+    finish_frame("frame8_moved.ppm");
+    ok &= CheckPixel(rgba, fb_width, 640 * scale, 360 * scale, yellow, 2, "moved into view");
+
+    // Random matrices: the position against plain maths, and a box that is out
+    // of view has no visible corner.
+    PositionProgram program(*vs_matrix);
+    uint32_t random = 12345, wrong = 0, outside = 0;
+    auto next = [&](float range) {
+      random = random * 1664525u + 1013904223u;
+      return (float(random >> 8) / float(1 << 24) * 2.0f - 1.0f) * range;
+    };
+    for (uint32_t test = 0; test < 20000; ++test) {
+      float c[8][4];
+      for (uint32_t i = 0; i < 32; ++i) {
+        c[i / 4][i % 4] = next(i < 28 ? 2.0f : 10.0f);
+        SetFloat(*regs, XE_GPU_REG_SHADER_CONSTANT_000_X + i, c[i / 4][i % 4]);
+      }
+      LinearPosition position;
+      if (!program.Evaluate(*regs, &position)) {
+        ++wrong;
+        continue;
+      }
+      AttributeBounds bounds = {};
+      for (uint32_t i = 0; i < 3; ++i) {
+        bounds.min[i] = next(3.0f);
+        bounds.max[i] = bounds.min[i] + std::abs(next(2.0f));
+      }
+      const float scale_ndc[3] = {next(2.0f), next(2.0f), 1.0f};
+      const float offset_ndc[3] = {next(0.5f), next(0.5f), 0.0f};
+      const bool is_outside = IsOutsideView(position, bounds, scale_ndc, offset_ndc, true);
+      outside += is_outside;
+      for (uint32_t point = 0; point < 27; ++point) {
+        const uint32_t steps[3] = {point % 3, point / 3 % 3, point / 9};
+        float a[4] = {}, world[3], want[4], got[4];
+        for (uint32_t i = 0; i < 3; ++i) {
+          a[i] = bounds.min[i] + (bounds.max[i] - bounds.min[i]) * float(steps[i]) * 0.5f;
+        }
+        for (uint32_t i = 0; i < 3; ++i) {
+          world[i] = a[0] * c[4 + i][0] + a[1] * c[4 + i][1] + a[2] * c[4 + i][2] + c[7][i];
+        }
+        position.Transform(a, got);
+        bool visible = true;
+        for (uint32_t i = 0; i < 4; ++i) {
+          want[i] = world[0] * c[0][i] + world[1] * c[1][i] + world[2] * c[2][i] + c[3][i];
+          if (std::abs(want[i] - got[i]) > 0.001f) ++wrong;
+        }
+        for (uint32_t i = 0; i < 3; ++i) {
+          const float v = want[i] * scale_ndc[i] + want[3] * offset_ndc[i];
+          visible &= v <= want[3] && v >= (i == 2 ? 0.0f : -want[3]);
+        }
+        if (visible && is_outside) ++wrong;
+      }
+    }
+    std::printf("  20000 random boxes, %u out of view, %u wrong: %s\n", outside, wrong,
+                !wrong && outside > 2000 && outside < 18000 ? "ok" : "WRONG");
+    ok &= !wrong && outside > 2000 && outside < 18000;
+  }
+
+  // Frame 9: a small rectangle in a cleared surface, with the scissor left at
+  // the whole of it.
+  {
+    std::printf("frame 9 (small rectangle):\n");
+    SetupBaseState(*regs);
+    SetupResolve(*regs, memory, kRect, kFrontbuffer, true, 0xFF00FF00);
+    renderer.Resolve(*regs);
+    // Top right, bottom right, bottom left: the top left corner is implied.
+    write_vertex(1700, 0.5f, 0.25f, 0xFF0000FF, 0.0f, 0.0f);
+    write_vertex(1701, 0.5f, -0.25f, 0xFF0000FF, 0.0f, 0.0f);
+    write_vertex(1702, -0.5f, -0.25f, 0xFF0000FF, 0.0f, 0.0f);
+    SetupBaseState(*regs);
+    SetVertexFetch(*regs, 0, kVertices + 1700 * 28, 3 * 7);
+    for (int i = 0; i < 4; ++i) SetFloat(*regs, XE_GPU_REG_SHADER_CONSTANT_256_X + i, 1.0f);
+    ok &= renderer.Draw(*regs, vs.get(), ps_color.get(), xenos::PrimitiveType::kRectangleList, 3,
+                        nullptr);
+    finish_frame("frame9_rectangle.ppm");
+    const uint8_t red[4] = {255, 0, 0, 255}, green[4] = {0, 255, 0, 255};
+    ok &= CheckPixel(rgba, fb_width, 322 * scale, 272 * scale, red, 2, "implied corner");
+    ok &= CheckPixel(rgba, fb_width, 958 * scale, 448 * scale, red, 2, "opposite corner");
+    ok &= CheckPixel(rgba, fb_width, 640 * scale, 268 * scale, green, 2, "just above");
+    ok &= CheckPixel(rgba, fb_width, 640 * scale, 452 * scale, green, 2, "just below");
+    ok &= CheckPixel(rgba, fb_width, 310 * scale, 360 * scale, green, 2, "beside it");
+    ok &= CheckPixel(rgba, fb_width, 640 * scale, 10 * scale, green, 2, "top");
+    ok &= CheckPixel(rgba, fb_width, 640 * scale, 710 * scale, green, 2, "bottom");
+  }
+
   const auto& s = renderer.stats();
   std::printf("stats: %u draws, %u skipped, %u resolves, %u pipelines, %u shaders, %u textures, %llu bytes uploaded\n",
               s.draws, s.draws_skipped, s.resolves, s.pipelines_created, s.shaders_compiled,

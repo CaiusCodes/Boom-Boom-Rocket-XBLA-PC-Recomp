@@ -27,6 +27,8 @@ constexpr size_t kMaxCachedIndices = 32768;
 constexpr uint32_t kMaxIndexRewrites = 16;
 constexpr uint32_t kGuestMemorySize = 512u << 20;
 
+}  // namespace
+
 uint32_t LoadIndex(const uint8_t* source, uint32_t element, xenos::IndexFormat format,
                    xenos::Endian endian) {
   if (format == xenos::IndexFormat::kInt32) {
@@ -42,8 +44,6 @@ uint32_t LoadIndex(const uint8_t* source, uint32_t element, xenos::IndexFormat f
   }
   return value;
 }
-
-}  // namespace
 
 void NativeRenderer::IndexWatchCallback(void* context, uint64_t) {
   // On the guest's thread. The watch is over once it has fired.

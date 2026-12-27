@@ -48,6 +48,8 @@ set(REXGPU_NATIVE_SOURCES
     ${_sdk_gpu}/pipeline/shader/translator_disasm.cpp
 
     ${_native}/hlsl_shader_translator.cpp
+    ${_native}/native_culling.cpp
+    ${_native}/native_draw_area.cpp
     ${_native}/native_indices.cpp
     ${_native}/native_renderer.cpp
     ${_native}/native_textures.cpp

@@ -1,6 +1,7 @@
 // Boom Boom Rocket native renderer: copies the frontbuffer texture into the
-// SDK presenter's guest output (R10G10B10A2, UAV) with a small compute pass on
-// the provider's direct queue.
+// SDK presenter's guest output (R10G10B10A2) with a full-screen pass on the
+// provider's direct queue. A pixel shader does it with less GPU time than a
+// compute shader; the output allows both (patches/sdk.json).
 #pragma once
 
 #include <cstdint>
@@ -29,8 +30,8 @@ class NativePresentD3D12 {
 
  private:
   static constexpr uint32_t kFrames = 3;
-  // Source SRV, gamma ramp SRV, destination UAV.
-  static constexpr uint32_t kDescriptorsPerFrame = 3;
+  // Source and gamma ramp.
+  static constexpr uint32_t kDescriptorsPerFrame = 2;
   static constexpr uint32_t kRampBytes = 256 * 4;
   void WaitForFence(uint64_t value);
 
@@ -39,6 +40,7 @@ class NativePresentD3D12 {
   Microsoft::WRL::ComPtr<ID3D12RootSignature> root_signature_;
   Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline_;
   Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap_;
+  Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> target_heap_;
   uint32_t descriptor_size_ = 0;
   Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocators_[kFrames];
   Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list_;

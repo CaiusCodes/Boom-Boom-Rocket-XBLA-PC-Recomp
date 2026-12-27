@@ -67,6 +67,8 @@ constexpr uint32_t kMaxDrawConstants =
     (draw_word::kCount * 4 + kConstantAlignment - 1) / kConstantAlignment * kConstantAlignment +
     2 * 256 * 16;
 constexpr uint32_t kStagingChunkSize = 64u << 20;
+// Draws whose vertices are worth looking at to clear only what they cover.
+constexpr uint32_t kMaxSmallDrawVertices = 12;
 
 plume::RenderComparisonFunction ToHost(xenos::CompareFunction f) {
   switch (f) {
@@ -463,8 +465,14 @@ void NativeRenderer::Shutdown() {
       memory_host_->UnwatchRange(cached->watch);
     }
   }
+  for (auto& [key, cached] : bounds_) {
+    if (cached->watched) {
+      memory_host_->UnwatchRange(cached->watch);
+    }
+  }
   textures_.clear();
   indices_.clear();
+  bounds_.clear();
   resolved_.clear();
   framebuffers_.clear();
   render_targets_.clear();
@@ -542,6 +550,7 @@ bool TraceThisFrame() {
 
 void NativeRenderer::Submit(bool wait) {
   if (!wait) {
+    ++frame_;
     ++g_trace_frame_number;
   }
   if (!recording_) {
@@ -1122,6 +1131,21 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
                                   topology == plume::RenderPrimitiveTopology::TRIANGLE_STRIP ||
                                       topology == plume::RenderPrimitiveTopology::LINE_STRIP);
   }
+  if (host_indices && !vte.vtx_xy_fmt && !vte.vtx_z_fmt && vte.vtx_w0_fmt) {
+    // Most of the game's scenes are out of view. Nothing below is needed for a
+    // draw that can't be seen.
+    LinearPosition position;
+    if (GetLinearPosition(regs, vertex_shader, &position)) {
+      const AttributeBounds* bounds =
+          GetAttributeBounds(regs, *index_info, index_count, *host_indices, position.attribute);
+      if (bounds && IsOutsideView(position, *bounds, viewport_info.ndc_scale,
+                                  viewport_info.ndc_offset,
+                                  !regs.Get<reg::PA_CL_CLIP_CNTL>().clip_disable)) {
+        ++stats_.draws_off_screen;
+        return true;
+      }
+    }
+  }
   if (host_indices) {
     // The host reads the indices and does the remap: SV_VertexID is the index.
     words[draw_word::kIndexInfo] = 0;
@@ -1433,9 +1457,25 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
   {
     // Nothing outside the viewport is drawn, and the scissor is often left at
     // the whole surface.
-    const int32_t top = std::max(rect.top, int32_t(viewport_info.xy_offset[1]));
-    const int32_t bottom = int32_t(std::min(
+    int32_t top = std::max(rect.top, int32_t(viewport_info.xy_offset[1]));
+    int32_t bottom = int32_t(std::min(
         int64_t(rect.bottom), int64_t(viewport_info.xy_offset[1]) + viewport_info.xy_extent[1]));
+    bool any_clears = false;
+    for (uint32_t i = 0; i < color_count; ++i) {
+      any_clears |= !colors[i]->pending_clears.empty();
+    }
+    // So is the viewport, for rectangles that cover a small part of it.
+    LinearPosition position;
+    int32_t draw_top, draw_bottom;
+    if (any_clears && index_count <= kMaxSmallDrawVertices &&
+        variant != VertexShaderVariant::kPointSprite && primitive_polygonal &&
+        GetLinearPosition(regs, vertex_shader, &position) &&
+        GetSmallDrawRows(regs, position, index_info, index_count,
+                         variant == VertexShaderVariant::kRectangle, words, viewport.y,
+                         viewport.height, &draw_top, &draw_bottom)) {
+      top = std::max(top, draw_top);
+      bottom = std::min(bottom, draw_bottom);
+    }
     for (uint32_t i = 0; i < color_count; ++i) {
       FlushClears(colors[i], top, bottom, i);
     }

@@ -192,9 +192,8 @@ uint LoadMemory32(int dword_address, uint endian) {
   return EndianSwap32(g_memory.Load(uint(dword_address) << 2), endian);
 }
 
-#ifdef GUEST_PIXEL_SHADER
-// Pixel shaders use the plain operations, which are several times cheaper than
-// the exact ones below. They only differ for infinities and NaN, so the
+// The plain operations, several times cheaper than exact ones. They only differ
+// for infinities and NaN (zero times those is zero on the Xenos), so the
 // instructions that make those from ordinary numbers (reciprocals, logarithms,
 // exponentials) are limited to finite results: zero times them is still zero.
 float DMul(float a, float b) { return a * b; }
@@ -214,34 +213,6 @@ float ClampInf(float v) { return FiniteRcp(v); }
 // that far: it would come out huge.
 float Sqrt(float v) { return sqrt(max(v, 0.0)); }
 float Rsqrt(float v) { return v < 0.0 ? 0.0 : rsqrt(v); }
-#else
-float Sqrt(float v) { return sqrt(v); }
-float Rsqrt(float v) { return rsqrt(v); }
-float FiniteRcp(float v) { return v; }
-float FiniteLog(float v) { return v; }
-float FiniteExp(float v) { return v; }
-// Direct3D 9 multiplication: zero times anything (even infinity or NaN) is 0.
-float DMul(float a, float b) { return (a == 0.0 || b == 0.0) ? 0.0 : a * b; }
-float4 DMul4(float4 a, float4 b) {
-  return float4(DMul(a.x, b.x), DMul(a.y, b.y), DMul(a.z, b.z), DMul(a.w, b.w));
-}
-float Dot4(float4 a, float4 b) {
-  return DMul(a.x, b.x) + DMul(a.y, b.y) + DMul(a.z, b.z) + DMul(a.w, b.w);
-}
-float Dot3(float4 a, float4 b) { return DMul(a.x, b.x) + DMul(a.y, b.y) + DMul(a.z, b.z); }
-float Max(float a, float b) { return a >= b ? a : b; }
-float Min(float a, float b) { return a < b ? a : b; }
-float4 Max4(float4 a, float4 b) {
-  return float4(Max(a.x, b.x), Max(a.y, b.y), Max(a.z, b.z), Max(a.w, b.w));
-}
-float4 Min4(float4 a, float4 b) {
-  return float4(Min(a.x, b.x), Min(a.y, b.y), Min(a.z, b.z), Min(a.w, b.w));
-}
-float ClampInf(float v) {
-  // Xenos "clamped" results: infinities become +/-FLT_MAX.
-  return isinf(v) ? (v > 0.0 ? 3.402823466e+38 : -3.402823466e+38) : v;
-}
-#endif
 float ZeroInf(float v) { return isinf(v) ? (v > 0.0 ? 0.0 : -0.0) : v; }
 
 float SwizzleComponent(float4 v, uint s) {
@@ -1123,13 +1094,7 @@ std::string HlslShaderTranslator::ScalarOp(const ParsedAluInstruction& instr,
       return "floor(" + a() + ")";
     case ucode::AluScalarOpcode::kExp:
       return "FiniteExp(exp2(" + a() + "))";
-    case ucode::AluScalarOpcode::kLogc: {
-      if (is_pixel_shader()) {
-        return "FiniteLog(log2(" + a() + "))";
-      }
-      Line("float logc_v = log2(" + a() + ");");
-      return "((isinf(logc_v) && logc_v < 0.0) ? -3.402823466e+38 : logc_v)";
-    }
+    case ucode::AluScalarOpcode::kLogc:
     case ucode::AluScalarOpcode::kLog:
       return "FiniteLog(log2(" + a() + "))";
     case ucode::AluScalarOpcode::kRcpc:
@@ -1282,9 +1247,6 @@ std::vector<uint8_t> HlslShaderTranslator::CompleteTranslation() {
   }
 
   std::string src;
-  if (is_pixel_shader()) {
-    src += "#define GUEST_PIXEL_SHADER 1\n";
-  }
   src += CommonSource();
   uint32_t reg_count = std::max(register_count(), 1u);
   const char* stage_float_offset = is_vertex_shader() ? "g_vs_float_offset" : "g_ps_float_offset";

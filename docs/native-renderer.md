@@ -26,15 +26,22 @@ did not finish.
   (alpha test, `ps_param_gen`, how a fetched texel is swizzled) is compiled
   into the pixel shader (`PixelShaderState`, the shader modification), so one
   guest shader can have several host versions. Vertex shaders write only the
-  interpolators the pixel shader has. Pixel shaders use plain multiplications;
+  interpolators the pixel shader has. Shaders use plain multiplications;
   reciprocals and logarithms are limited to finite values instead, so that zero
   times them stays zero as on the Xenos.
+- Nine in ten triangles of the game's scenes are out of view. A draw with a host
+  index buffer is skipped when the box around its vertices is out of view, if
+  its position is a linear function of one vertex attribute
+  (`src/native_gpu/native_culling.cpp` works that out from the microcode and the
+  shader constants). The boxes are kept, and computed again when the guest
+  changes the vertices (`native_draw_area.cpp`).
 - No EDRAM: render targets are host textures keyed by EDRAM base and format; a
   resolve is a texture copy to a texture keyed by its guest address, and later
   texture fetches from that address use it directly.
 - Surfaces share EDRAM, so clearing one on the Xenos clears the others over the
   same tiles. Those clears are kept per render target and recorded when a draw
-  or resolve needs the rows; most are replaced by a later clear before that.
+  or resolve needs the rows; most are replaced by a later clear before that. For
+  draws of a few vertices those are the rows between the vertices.
 - Index lists of 48 or more indices become host index buffers
   (`src/native_gpu/native_indices.cpp`), so the GPU shades a shared vertex once.
   They are converted again when the guest changes them. Shorter lists, lists
@@ -43,7 +50,7 @@ did not finish.
   conversion, BC1-5) and re-uploaded when the game writes to them.
 - Plume shares the SDK's D3D12 device and direct queue (patch in
   `patches/plume/`), so the SDK presenter (scaling, FSR/CAS, window) is used
-  as is. A small compute pass copies the frame into the presenter's output.
+  as is. A full-screen pass copies the frame into the presenter's output.
 
 ## Choosing it
 
@@ -72,8 +79,8 @@ cmake --preset win-amd64-release -DBBR_NATIVE_RENDERER=ON
 Works (tested in the cloud on Linux, software Vulkan, at 1x and 3x):
 hand-built frames with a triangle, a tiled checkerboard texture on a
 triangle strip, additive point sprites, an indexed quad list, the draw state
-compiled into pixel shaders, indexed meshes and surfaces sharing EDRAM, with
-resolves and clears (`src/native_gpu/tests/renderer_test.cpp`).
+compiled into pixel shaders, indexed meshes, surfaces sharing EDRAM and draws
+out of view, with resolves and clears (`src/native_gpu/tests/renderer_test.cpp`).
 
 Untested: everything on Windows/Direct3D 12 and the real game. The Windows
 files were compile-checked only.

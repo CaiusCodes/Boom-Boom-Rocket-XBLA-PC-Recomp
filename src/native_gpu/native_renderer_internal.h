@@ -22,6 +22,9 @@ std::unique_ptr<plume::RenderTextureView> MakeReplicateView(plume::RenderTexture
 plume::RenderColor ClearColorFor(rex::graphics::xenos::ColorRenderTargetFormat format,
                                  uint64_t value);
 float HalfToFloat(uint16_t h);
+// Index number `element` of a guest index list, endian-swapped.
+uint32_t LoadIndex(const uint8_t* source, uint32_t element,
+                   rex::graphics::xenos::IndexFormat format, rex::graphics::xenos::Endian endian);
 
 struct NativeRenderer::RenderTarget {
   uint32_t edram_base = 0;
@@ -111,6 +114,33 @@ struct NativeRenderer::CachedIndices {
   uint32_t rewrites = 0;
   plume::RenderFormat format = plume::RenderFormat::UNKNOWN;
   bool usable = false;
+};
+
+struct NativeRenderer::BoundsKey {
+  uint32_t index_base;
+  uint32_t index_count;
+  uint32_t index_type;  // format and endianness
+  int32_t index_offset;
+  uint32_t index_min;
+  uint32_t index_max;
+  uint32_t vertex_base;  // bytes, of the attribute of vertex 0
+  uint32_t vertex_type;  // stride, components, format and endianness
+
+  bool operator==(const BoundsKey& other) const {
+    return std::memcmp(this, &other, sizeof(BoundsKey)) == 0;
+  }
+};
+
+struct NativeRenderer::CachedBounds {
+  // Cleared by the memory host (on any thread) when the guest writes to the
+  // vertices.
+  std::atomic<bool> watched{false};
+  void* watch = nullptr;
+  uint64_t index_hash = 0;
+  uint32_t frame = 0;    // of the last computation
+  uint32_t changes = 0;  // in a row
+  bool valid = false;
+  AttributeBounds bounds;
 };
 
 struct NativeRenderer::FrameSlot {
