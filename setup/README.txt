@@ -1,4 +1,4 @@
-BOOM BOOM ROCKET XBLA PC RECOMP - v0.9.3a
+BOOM BOOM ROCKET XBLA PC RECOMP - v0.9.3b
 =======================================
 
 You need your own legally obtained original Boom Boom Rocket XBLA package.
@@ -46,6 +46,9 @@ also has Display Mode, Resolution, VSync and Show FPS:
   Anti-Aliasing   Off, FXAA or FXAA High.
   Texture Filter  Default (the game's own) or anisotropic 2x to 16x.
   Aspect Ratio    16:9, 4:3, 21:9 or 32:9 (see below).
+  Low Effects     Off (default) or On: turns off background blur and
+                  glow. Faster on weak graphics chips. Plume only, so the
+                  row isn't shown with Classic.
 Every change applies immediately. Reset Display Settings restores all of
 these defaults. No keyboard shortcut opens a menu.
 

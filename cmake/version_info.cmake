@@ -8,8 +8,8 @@
 #   rexgpu-xenos, which needs no patch to the SDK's own files.
 
 # The same version as src/game.rc; CMakeLists.txt checks that they match.
-set(BBR_FILE_VERSION "0.9.3a")
-set(BBR_FILE_VERSION_NUMBERS "0,9,3,1")
+set(BBR_FILE_VERSION "0.9.3b")
+set(BBR_FILE_VERSION_NUMBERS "0,9,3,2")
 
 function(bbr_find_rc)
     find_program(BBR_RC rc)

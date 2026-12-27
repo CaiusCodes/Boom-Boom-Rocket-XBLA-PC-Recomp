@@ -1,4 +1,4 @@
-Matching runtime dependency source for Boom Boom Rocket XBLA PC Recomp v0.9.3a
+Matching runtime dependency source for Boom Boom Rocket XBLA PC Recomp v0.9.3b
 =========================================================================
 
 This archive accompanies the portable binary release. FFmpeg (libavcodec and

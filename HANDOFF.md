@@ -1,6 +1,6 @@
 # Boom Boom Rocket XBLA PC Recomp — developer handoff
 
-Last reviewed: 26 December 2026. Project version: **0.9.3a**. Published GitHub releases are immutable, so small updates ship with a letter; Windows version resources then read 0.9.3.1.
+Last reviewed: 27 December 2026. Project version: **0.9.3b**. Published GitHub releases are immutable, so small updates ship with a letter; Windows version resources then read 0.9.3.2.
 Repository: <https://github.com/CaiusCodes/Boom-Boom-Rocket-XBLA-PC-Recomp>.
 Default branch: **main**. This is the current handoff for Claude or another
 developer; older local `HANDOVER.md`/investigation notes describe obsolete builds.
@@ -509,9 +509,12 @@ created only there. The page title swaps the script's `IDS_OPTIONS` constant
 for the same-length `IDS_PCGRAPH` while it loads (`BBR_PatchUiScriptChunk`;
 the log line "Graphics page title key replaced N time(s)" should show 1 or
 more). Rows: Display Mode, Resolution, VSync, Show FPS, then Frame Rate,
-Render Scale, Upscaling, Anti-Aliasing, Texture Filter and Aspect Ratio, then
-Reset Display Settings (PC row 10; Run Setup, Check for Updates and Player
-Name are rows 11-13). The generated hook builds rows 4-9 generically: it asks `main.cpp` for the title (`BBR_PcRowTitle`), the
+Render Scale, Upscaling, Anti-Aliasing, Texture Filter, Aspect Ratio and Low
+Effects, then Reset Display Settings (PC row 11; Run Setup, Check for Updates
+and Player Name are rows 12-14). Low Effects (row 10) works only in Plume:
+with Classic (also Linux and Proton) `BBR_PcRowShown` leaves it out, the
+generated hook doesn't create it, the rows below close up and Up/Down skip
+it. The generated hook builds rows 4-10 generically: it asks `main.cpp` for the title (`BBR_PcRowTitle`), the
 choices (`BBR_PcRowChoiceCount`/`BBR_PcRowChoiceText`), the current choice
 (`BBR_PcRowChoice`) and the row's y (`BBR_SettingsRowY`), and reports a change
 through `BBR_SetPcRowChoice`. The table of rows, their choices and their
@@ -527,12 +530,15 @@ without new generated-patch hashes. Every row applies live:
 | Anti-Aliasing Off/FXAA/FXAA High | `swap_post_effect` | Change callback in `GraphicsSystem` |
 | Texture Filter Default/2x-16x | `anisotropic_override` (-1 game default) | Samplers are chosen per draw |
 | Aspect Ratio 16:9/4:3/21:9/32:9 | `bbr_aspect_ratio` | Live (presenter crop or stretch + window size; wide view hooks) |
+| Low Effects Off/On (Plume only) | `bbr_low_effects` (default false) | Read by the renderer every frame (`src/native_gpu/native_low_effects.*`: skips the depth-of-field and glow passes by pixel shader hash) |
 
 `present_dither`, `present_cas_additional_sharpness` and
 `present_fsr_sharpness_reduction` stay config-only; Reset restores them too.
-The eleven Graphics rows use `SettingsRowY`: 116 + 28 per row in 640x480 menu
-space (the native Settings step is 30; 28 keeps the last row above the button
-hints).
+The Graphics rows use `SettingsRowY` in 640x480 menu space: twelve rows
+(Plume) at 106 + 27 per row, eleven (Classic) at 116 + 28 as before (the
+native Settings step is 30; the closer step keeps the last row above the
+button hints). The Low Effects help line (`IDS_PC_LOW_EFFECTS_HELP`) is in
+the string table, but the Graphics page has no help area to show it yet.
 
 **Frame Rate (2026-12-04, GitHub issue #5, untested).** The game draws one
 frame per guest vblank, and VSync Off used to fire 1000 vblanks a second, so a

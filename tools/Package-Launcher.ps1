@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$PortableFolder,[string]$Version='0.9.3a')
+param([Parameter(Mandatory)][string]$PortableFolder,[string]$Version='0.9.3b')
 $ErrorActionPreference='Stop'
 if($Version -notmatch '^[A-Za-z0-9._-]+$'){throw 'Invalid release version.'}
 $root=Split-Path $PSScriptRoot -Parent
