@@ -51,8 +51,8 @@ int main() {
 
     const auto strings = Lines("setup/PcStrings.txt");
     auto id_line = [&](uint32_t id) { return strings.at(id - 0x11D); };
-    // The built-in names, then the four Frame Rate labels and the two Low Effects lines.
-    Check(strings.size() == 0x18D - 0x11D + kBuiltInPlayerNames.size() + 4 + 2, "PC string count");
+    // The built-in names, then the four Frame Rate labels, the two Low Effects lines and 0.75x.
+    Check(strings.size() == 0x18D - 0x11D + kBuiltInPlayerNames.size() + 4 + 2 + 1, "PC string count");
     Check(id_line(text::kPlayerName) == "IDS_PC_PLAYER_NAME = Player Name" &&
               id_line(text::kTypeName) == "IDS_PC_NAME_TYPE = Type a Name" &&
               id_line(text::kCustomName) == "IDS_PC_NAME_CUSTOM = Custom Name" &&
