@@ -1,6 +1,6 @@
 # Boom Boom Rocket XBLA PC Recomp — developer handoff
 
-Last reviewed: 27 December 2026. Project version: **0.9.3b**. Published GitHub releases are immutable, so small updates ship with a letter; Windows version resources then read 0.9.3.2.
+Last reviewed: 30 December 2026. Project version: **0.9.3c**. Published GitHub releases are immutable, so small updates ship with a letter; Windows version resources then read 0.9.3.3.
 Repository: <https://github.com/CaiusCodes/Boom-Boom-Rocket-XBLA-PC-Recomp>.
 Default branch: **main**. This is the current handoff for Claude or another
 developer; older local `HANDOVER.md`/investigation notes describe obsolete builds.

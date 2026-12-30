@@ -1,4 +1,4 @@
-BOOM BOOM ROCKET XBLA PC RECOMP - v0.9.3b
+BOOM BOOM ROCKET XBLA PC RECOMP - v0.9.3c
 =======================================
 
 You need your own legally obtained original Boom Boom Rocket XBLA package.
