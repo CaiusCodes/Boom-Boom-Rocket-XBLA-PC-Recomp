@@ -32,6 +32,7 @@
 
 #include "native_culling.h"
 #include "native_draw_info.h"
+#include "native_render_scale.h"
 #include "plume_render_interface.h"
 
 namespace rex::graphics {
@@ -87,7 +88,7 @@ class NativeRenderer {
 
   NativeRenderer(plume::RenderDevice* device, plume::RenderCommandQueue* queue,
                  ShaderCompiler* compiler, MemoryHost* memory_host,
-                 uint32_t resolution_scale);
+                 ResolutionScale resolution_scale);
   ~NativeRenderer();
 
   bool Initialize();
@@ -124,7 +125,7 @@ class NativeRenderer {
 
   const NativeRendererStats& stats() const { return stats_; }
   void ResetStats() { stats_ = {}; }
-  uint32_t resolution_scale() const { return resolution_scale_; }
+  ResolutionScale resolution_scale() const { return resolution_scale_; }
 
   // Implementation types, public so the .cpp helpers can use them.
   struct RenderTarget;
@@ -231,7 +232,7 @@ class NativeRenderer {
   plume::RenderCommandQueue* queue_;
   ShaderCompiler* compiler_;
   MemoryHost* memory_host_;
-  uint32_t resolution_scale_;
+  ResolutionScale resolution_scale_;
   bool spirv_ = false;
 
   std::unique_ptr<plume::RenderPipelineLayout> pipeline_layout_;

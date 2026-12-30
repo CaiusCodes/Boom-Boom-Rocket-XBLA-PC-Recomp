@@ -163,8 +163,9 @@ void SetupResolve(RegisterFile& regs, TestMemory& memory, uint32_t rect_address,
   regs[XE_GPU_REG_RB_COLOR_CLEAR] = clear_color;
 }
 
-bool CheckPixel(const std::vector<uint8_t>& rgba, uint32_t w, uint32_t x, uint32_t y,
+bool CheckPixel(const std::vector<uint8_t>& rgba, uint32_t w, double host_x, double host_y,
                 const uint8_t expected[4], int tolerance, const char* what) {
+  const uint32_t x = uint32_t(host_x), y = uint32_t(host_y);
   const uint8_t* p = &rgba[(size_t(y) * w + x) * 4];
   bool ok = true;
   for (int c = 0; c < 4; ++c) {
@@ -181,7 +182,7 @@ bool CheckPixel(const std::vector<uint8_t>& rgba, uint32_t w, uint32_t x, uint32
 int main(int argc, char** argv) {
   std::filesystem::path out_dir = argc > 1 ? argv[1] : ".";
   std::filesystem::create_directories(out_dir);
-  uint32_t scale = argc > 2 ? uint32_t(std::atoi(argv[2])) : 1;
+  const double scale = argc > 2 ? std::atof(argv[2]) : 1.0;  // 0.75, 1, 2 or 3
 
   auto render_interface = plume::CreateVulkanInterface();
   if (!render_interface) {
@@ -192,7 +193,8 @@ int main(int argc, char** argv) {
   auto queue = device->createCommandQueue(plume::RenderCommandListType::DIRECT);
   auto compiler = CreateShaderCompiler();
   TestMemory memory;
-  NativeRenderer renderer(device.get(), queue.get(), compiler.get(), &memory, scale);
+  NativeRenderer renderer(device.get(), queue.get(), compiler.get(), &memory,
+                          ResolutionScale::Quarters(uint32_t(scale * 4)));
   memory.renderer = &renderer;
   if (!renderer.Initialize()) {
     std::printf("renderer initialization failed\n");
@@ -967,7 +969,7 @@ int main(int argc, char** argv) {
     // It has 180, and up to as many again are for where the fourth corner might
     // be.
     const bool rows_ok = rows >= 180 * scale && rows <= 364 * scale;
-    std::printf("  %u rows cleared for it, of 720: %s\n", rows / scale, rows_ok ? "ok" : "WRONG");
+    std::printf("  %u rows cleared for it, of 720: %s\n", uint32_t(rows / scale), rows_ok ? "ok" : "WRONG");
     ok &= rows_ok;
     finish_frame("frame9_rectangle.ppm");
     const uint8_t red[4] = {255, 0, 0, 255}, green[4] = {0, 255, 0, 255};

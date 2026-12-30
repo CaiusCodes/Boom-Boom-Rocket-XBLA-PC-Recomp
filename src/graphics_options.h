@@ -6,22 +6,44 @@
 // current choice through the BBR_PcRow* functions in main.cpp.
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstdint>
 #include <cstdlib>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace bbr {
 
-// bbr_render_scale: 1-3, that multiple of the game's 1280x720 frame. Anything
+// bbr_render_scale: 1-3, that multiple of the game's 1280x720 frame, or 0.75
+// (960x540, for weak graphics chips; Plume only, 1x with Classic). Anything
 // else, including 0 (the old Auto choice), is treated as the 1x default.
-inline constexpr int32_t kRenderScaleDefault = 1;
-inline constexpr int32_t kRenderScaleMax = 3;
+inline constexpr double kRenderScaleDefault = 1.0;
+inline constexpr double kRenderScaleMin = 0.75;
+inline constexpr double kRenderScaleMax = 3.0;
 
-inline int32_t NormalizeRenderScale(int32_t preference) {
-  return preference >= 1 && preference <= kRenderScaleMax ? preference
-                                                                          : kRenderScaleDefault;
+inline double NormalizeRenderScale(double preference, bool plume) {
+  if (preference == kRenderScaleMin && plume) return preference;
+  return preference == 1.0 || preference == 2.0 || preference == 3.0 ? preference
+                                                                      : kRenderScaleDefault;
+}
+
+// The SDK's resolution_scale, whole multiples only, for a render scale. The
+// Plume renderer reads 0.75 from bbr_render_scale itself.
+inline int32_t SdkResolutionScale(double render_scale) {
+  return render_scale < 1.0 ? 1 : int32_t(render_scale);
+}
+
+// Not std::strtod: that follows the locale's decimal separator.
+inline bool TryParseNumber(std::string_view text, double& out) {
+  const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), out);
+  return !text.empty() && error == std::errc() && end == text.data() + text.size();
+}
+
+inline double ParseNumber(std::string_view text, double fallback) {
+  double value = 0;
+  return TryParseNumber(text, value) ? value : fallback;
 }
 
 inline bool TryParseInt(std::string_view text, int32_t& out) {
@@ -88,6 +110,7 @@ inline constexpr uint32_t kFrame180 = 0x1E1;
 // table for a help area; the Graphics page has none yet.
 inline constexpr uint32_t kLowEffects = 0x1E2;
 inline constexpr uint32_t kLowEffectsHelp = 0x1E3;
+inline constexpr uint32_t k075x = 0x1E4;  // Render Scale, below 1x (Plume)
 }  // namespace text
 
 struct GraphicsChoice {
@@ -100,10 +123,10 @@ struct GraphicsRow {
   uint32_t title_id;
   uint32_t count;
   std::array<GraphicsChoice, 7> choices;
+  uint32_t default_choice = 0;  // Also shown for any value the row does not list.
 };
 
-// PC rows 4-10, in Settings order. Choice 0 is the default and is shown for
-// any value the row does not list.
+// PC rows 4-10, in Settings order.
 inline constexpr uint32_t kFirstGraphicsRow = 4;
 inline constexpr std::array<GraphicsRow, 7> kGraphicsRows{{
     // frame_rate_limit (SDK, guest vblank clock): the game draws one frame
@@ -142,6 +165,12 @@ inline constexpr std::array<GraphicsRow, 7> kGraphicsRows{{
      {{{text::kOff, "false"}, {text::kOn, "true"}}}},
 }};
 
+// Render Scale with Plume, which can also draw below 1x.
+inline constexpr GraphicsRow kPlumeRenderScaleRow{
+    "bbr_render_scale", text::kRenderScale, 4,
+    {{{text::k075x, "0.75"}, {text::k1x, "1"}, {text::k2x, "2"}, {text::k3x, "3"}}}, 1};
+inline constexpr uint32_t kRenderScaleRow = 5;
+
 // Low Effects is PC row 10, Reset Display Settings row 11.
 inline constexpr uint32_t kLowEffectsRow = 10;
 inline constexpr uint32_t kGraphicsResetRow = 11;
@@ -156,26 +185,27 @@ inline std::string DisplayChoiceText(uint32_t hz) {
   return hz > 1 && hz < 1000 ? "Display (" + std::to_string(hz) + ")" : "Display";
 }
 
-// Row 4-10 → table entry, or nullptr.
-inline const GraphicsRow* GraphicsRowFor(uint32_t pc_row) {
+// Row 4-10 → table entry for the renderer in use, or nullptr.
+inline const GraphicsRow* GraphicsRowFor(uint32_t pc_row, bool plume) {
+  if (pc_row == kRenderScaleRow && plume) return &kPlumeRenderScaleRow;
   if (pc_row < kFirstGraphicsRow || pc_row >= kFirstGraphicsRow + kGraphicsRows.size()) {
     return nullptr;
   }
   return &kGraphicsRows[pc_row - kFirstGraphicsRow];
 }
 
-// Index of a saved value; numbers compare by value ("4" == "04").
+// Index of a saved value; numbers compare by value ("4" == "4.000000").
 inline uint32_t ChoiceIndex(const GraphicsRow& row, std::string_view value) {
-  int32_t number = 0;
-  const bool numeric = TryParseInt(value, number);
+  double number = 0;
+  const bool numeric = TryParseNumber(value, number);
   for (uint32_t i = 0; i < row.count; ++i) {
-    int32_t choice = 0;
-    if (numeric ? TryParseInt(row.choices[i].value, choice) && choice == number
+    double choice = 0;
+    if (numeric ? TryParseNumber(row.choices[i].value, choice) && choice == number
                 : value == row.choices[i].value) {
       return i;
     }
   }
-  return 0;
+  return row.default_choice;
 }
 
 // Vertical position (640x480 menu space) of row `row` on the Graphics page

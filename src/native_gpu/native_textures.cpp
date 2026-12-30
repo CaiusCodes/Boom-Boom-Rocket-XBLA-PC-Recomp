@@ -324,7 +324,7 @@ uint32_t NativeRenderer::GetTextureForFetch(const xenos::xe_gpu_texture_fetch_t&
     ResolvedTexture::Derived& d = r->derived[key];
     if (!d.texture) {
       d.texture = device_->createTexture(plume::RenderTextureDesc::Texture2D(
-          width * resolution_scale_, height * resolution_scale_, 1, r->host_format));
+          resolution_scale_.Size(width), resolution_scale_.Size(height), 1, r->host_format));
       d.texture_index = AllocateTextureIndex();
       if (d.texture_index) {
         d.view = MakeReplicateView(d.texture.get(), r->host_format);
@@ -335,8 +335,8 @@ uint32_t NativeRenderer::GetTextureForFetch(const xenos::xe_gpu_texture_fetch_t&
     if (d.generation != r->generation) {
       TransitionTexture(r->texture.get(), &r->layout, RenderTextureLayout::COPY_SOURCE);
       TransitionTexture(d.texture.get(), &d.layout, RenderTextureLayout::COPY_DEST);
-      plume::RenderBox box(0, 0, int32_t(std::min(width * resolution_scale_, r->width)),
-                           int32_t(std::min(height * resolution_scale_, r->height)));
+      plume::RenderBox box(0, 0, int32_t(std::min(resolution_scale_.Size(width), r->width)),
+                           int32_t(std::min(resolution_scale_.Size(height), r->height)));
       slot().command_list->copyTextureRegion(
           plume::RenderTextureCopyLocation::Subresource(d.texture.get()),
           plume::RenderTextureCopyLocation::Subresource(r->texture.get()), 0, 0, 0, &box);

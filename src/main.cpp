@@ -96,9 +96,9 @@ REXCVAR_DEFINE_STRING(bbr_renderer, BBR_DEFAULT_RENDERER, "BBR/Display",
 REXCVAR_DEFINE_INT32(bbr_renderer_reset, 0, "BBR/Display",
                      "1 once a saved classic renderer was set back to the default");
 
-REXCVAR_DEFINE_INT32(bbr_render_scale, bbr::kRenderScaleDefault, "BBR/Display",
-                     "Render scale: 0 follows the Resolution setting (720p 1x, 1080p/1440p 2x, "
-                     "4K 3x); 1, 2 or 3 renders at that multiple of 1280x720")
+REXCVAR_DEFINE_DOUBLE(bbr_render_scale, bbr::kRenderScaleDefault, "BBR/Display",
+                      "Render scale: 1, 2 or 3 renders at that multiple of 1280x720; 0.75 "
+                      "(Plume renderer only) at 960x540, faster on weak graphics chips")
     .range(0, bbr::kRenderScaleMax);
 REXCVAR_DEFINE_BOOL(bbr_low_effects, false, "BBR/Display",
                     "Graphics > Low Effects: turns off background blur and glow, faster on "
@@ -231,12 +231,12 @@ uint32_t BBR_PcRowTitle(uint32_t row) {
   if (row == kRunSetupRow) return bbr::text::kRunSetup;
   if (row == kCheckUpdatesRow) return bbr::text::kCheckUpdates;
   if (row == kPlayerNameRow) return bbr::text::kPlayerName;
-  const auto* graphics = bbr::GraphicsRowFor(row);
+  const auto* graphics = bbr::GraphicsRowFor(row, bbr::boot_native.load());
   return graphics ? graphics->title_id : 1;  // IDS_NOWT
 }
 uint32_t BBR_PcRowChoiceCount(uint32_t row) {
   if (row == kPlayerNameRow) return bbr::kPlayerNameChoiceCount;
-  const auto* graphics = bbr::GraphicsRowFor(row);
+  const auto* graphics = bbr::GraphicsRowFor(row, bbr::boot_native.load());
   return graphics ? graphics->count : 0;
 }
 uint32_t BBR_PcRowChoiceText(uint32_t row, uint32_t choice) {
@@ -244,7 +244,7 @@ uint32_t BBR_PcRowChoiceText(uint32_t row, uint32_t choice) {
     return bbr::PlayerNameChoiceText(choice, BoomBoomRocketApp::TypedPlayerName(),
                                      BoomBoomRocketApp::LaunchSavedPlayerName());
   }
-  const auto* graphics = bbr::GraphicsRowFor(row);
+  const auto* graphics = bbr::GraphicsRowFor(row, bbr::boot_native.load());
   return graphics && choice < graphics->count ? graphics->choices[choice].text_id : 1;
 }
 uint32_t BBR_PcRowChoice(uint32_t row) {

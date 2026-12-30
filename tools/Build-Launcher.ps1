@@ -41,7 +41,7 @@ $labels=([regex]::Matches($block,'u"([^"]*)"')|ForEach-Object{$_.Groups[1].Value
 $full=(Get-Content -LiteralPath (Join-Path $root 'setup/PcStrings.txt') -Raw).Replace("`r`n","`n").Replace("`n","`r`n")
 if(-not $full.StartsWith($labels)){throw 'setup/PcStrings.txt does not match the native PC string table.'}
 $labels=$full
-if($labels.TrimEnd("`r","`n").Split("`n").Count -ne 199){throw 'Unexpected PC string table.'}
+if($labels.TrimEnd("`r","`n").Split("`n").Count -ne 200){throw 'Unexpected PC string table.'}
 $strings=Join-Path (Split-Path $release -Parent) 'pc-strings.txt'
 [IO.File]::WriteAllText($strings,$labels,[Text.UTF8Encoding]::new($false))
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'

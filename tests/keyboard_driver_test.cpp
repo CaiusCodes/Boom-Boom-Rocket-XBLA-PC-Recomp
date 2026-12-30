@@ -263,19 +263,34 @@ int main() {
 #endif
   }
   {
-    Check(bbr::NormalizeRenderScale(1)==1 && bbr::NormalizeRenderScale(2)==2 && bbr::NormalizeRenderScale(3)==3,
-          "render scale keeps 1x, 2x and 3x");
-    Check(bbr::NormalizeRenderScale(0)==1 && bbr::NormalizeRenderScale(7)==1 && bbr::NormalizeRenderScale(-4)==1,
-          "old Auto (0) and invalid render scales become 1x");
-    const auto* limit_row=bbr::GraphicsRowFor(4);
-    const auto* scale_row=bbr::GraphicsRowFor(5);
-    const auto* upscale_row=bbr::GraphicsRowFor(6);
-    const auto* aa_row=bbr::GraphicsRowFor(7);
-    const auto* filter_row=bbr::GraphicsRowFor(8);
-    const auto* aspect_row=bbr::GraphicsRowFor(9);
-    const auto* low_row=bbr::GraphicsRowFor(10);
+    for(const bool plume:{true,false}) {
+      Check(bbr::NormalizeRenderScale(1,plume)==1 && bbr::NormalizeRenderScale(2,plume)==2 &&
+            bbr::NormalizeRenderScale(3,plume)==3,"render scale keeps 1x, 2x and 3x");
+      Check(bbr::NormalizeRenderScale(0,plume)==1 && bbr::NormalizeRenderScale(7,plume)==1 &&
+            bbr::NormalizeRenderScale(-4,plume)==1 && bbr::NormalizeRenderScale(1.5,plume)==1 &&
+            bbr::NormalizeRenderScale(0.5,plume)==1,
+            "old Auto (0) and invalid render scales become 1x");
+    }
+    Check(bbr::NormalizeRenderScale(0.75,true)==0.75 && bbr::NormalizeRenderScale(0.75,false)==1,
+          "0.75x is kept with Plume and is 1x with Classic");
+    Check(bbr::SdkResolutionScale(0.75)==1 && bbr::SdkResolutionScale(1)==1 && bbr::SdkResolutionScale(3)==3,
+          "the SDK's resolution scale is a whole multiple");
+    const auto* plume_scale_row=bbr::GraphicsRowFor(5,true);
+    Check(plume_scale_row && plume_scale_row->count==4 &&
+          bbr::ChoiceIndex(*plume_scale_row,"0.750000")==0 && bbr::ChoiceIndex(*plume_scale_row,"1.000000")==1 &&
+          bbr::ChoiceIndex(*plume_scale_row,"3")==3 && bbr::ChoiceIndex(*plume_scale_row,"0")==1 &&
+          bbr::ChoiceIndex(*plume_scale_row,"x")==1 && plume_scale_row->choices[0].text_id==bbr::text::k075x &&
+          bbr::GraphicsRowFor(6,true)==bbr::GraphicsRowFor(6,false),
+          "with Plume, Render Scale starts at 0.75x; the default stays 1x");
+    const auto* limit_row=bbr::GraphicsRowFor(4,false);
+    const auto* scale_row=bbr::GraphicsRowFor(5,false);
+    const auto* upscale_row=bbr::GraphicsRowFor(6,false);
+    const auto* aa_row=bbr::GraphicsRowFor(7,false);
+    const auto* filter_row=bbr::GraphicsRowFor(8,false);
+    const auto* aspect_row=bbr::GraphicsRowFor(9,false);
+    const auto* low_row=bbr::GraphicsRowFor(10,false);
     Check(limit_row && scale_row && upscale_row && aa_row && filter_row && aspect_row && low_row &&
-          !bbr::GraphicsRowFor(3) && !bbr::GraphicsRowFor(bbr::kGraphicsResetRow),
+          !bbr::GraphicsRowFor(3,false) && !bbr::GraphicsRowFor(bbr::kGraphicsResetRow,false),
           "Settings rows 4-10 are the graphics rows; Show FPS and Reset are not");
     Check(std::string(low_row->setting)=="bbr_low_effects" && low_row->count==2 &&
           low_row->choices[0].text_id==bbr::text::kOff && low_row->choices[1].text_id==bbr::text::kOn &&
@@ -312,7 +327,7 @@ int main() {
           "string choices map saved values, unknown values show the first entry");
     Check(bbr::ChoiceIndex(*filter_row,"5")==4 && bbr::ChoiceIndex(*filter_row,"-1")==0 &&
           bbr::ChoiceIndex(*filter_row,"1")==0 && bbr::ChoiceIndex(*scale_row,"2")==1 &&
-          bbr::ChoiceIndex(*scale_row,"0")==0 && scale_row->count==3 && bbr::ChoiceIndex(*scale_row,"03")==2,
+          bbr::ChoiceIndex(*scale_row,"0")==0 && bbr::ChoiceIndex(*scale_row,"0.750000")==0 && bbr::ChoiceIndex(*scale_row,"2.000000")==1 && scale_row->count==3 && bbr::ChoiceIndex(*scale_row,"03")==2,
           "numeric choices compare by value, unlisted values show the first entry");
     bool choices_fit=true, first_choice_is_default=true;
     for(const auto& row:bbr::kGraphicsRows) {
@@ -360,6 +375,7 @@ int main() {
             key_for(bbr::text::kFrame240)=="IDS_PC_FRAME_240" &&
             key_for(bbr::text::kLowEffects)=="IDS_PC_LOW_EFFECTS" &&
             key_for(bbr::text::kLowEffectsHelp)=="IDS_PC_LOW_EFFECTS_HELP" &&
+            key_for(bbr::text::k075x)=="IDS_PC_SCALE_075X" &&
             std::find(keys.begin(),keys.end(),std::string(bbr::kGraphicsTitleKey))!=keys.end(),
             "graphics label IDs match their lines in PcStrings.txt");
     }

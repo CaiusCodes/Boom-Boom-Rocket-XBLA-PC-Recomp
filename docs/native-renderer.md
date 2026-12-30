@@ -48,6 +48,8 @@ did not finish.
   (`src/native_gpu/native_indices.cpp`), so the GPU shades a shared vertex once.
   They are converted again when the guest changes them. Shorter lists, lists
   rewritten all the time, rectangles and points are read by the vertex shader.
+- Render Scale is kept in quarters (`native_render_scale.h`), so it can be 0.75x
+  (960x540) as well as a whole multiple. Classic can't go below 1x.
 - Guest textures are decoded on the CPU (untiling, endian swap, format
   conversion, BC1-5) and re-uploaded when the game writes to them.
 - Plume shares the SDK's D3D12 device and direct queue (patch in

@@ -525,7 +525,7 @@ without new generated-patch hashes. Every row applies live:
 | Row | Setting | Applies |
 |---|---|---|
 | Frame Rate 60/90/120/180/240/Display/Unlimited | `frame_rate_limit` (SDK cvar, default 60; -1 display, 0 unlimited) | Read by the guest vblank clock every tick; above the display refresh it suspends VSync |
-| Render Scale 1x/2x/3x/Auto | `bbr_render_scale` (default 1) → `resolution_scale` | `ReinitializeContext` on the guest thread, like Resolution |
+| Render Scale 0.75x (Plume only)/1x/2x/3x | `bbr_render_scale` (default 1) → `resolution_scale` (whole multiples; 1 at 0.75x, which Plume reads from `bbr_render_scale`) | `ReinitializeContext` on the guest thread, like Resolution |
 | Upscaling Bilinear/FSR 1/CAS | `present_effect` | `Presenter::ReloadGuestOutputPaintConfigFromUIThread`, posted to the UI thread |
 | Anti-Aliasing Off/FXAA/FXAA High | `swap_post_effect` | Change callback in `GraphicsSystem` |
 | Texture Filter Default/2x-16x | `anisotropic_override` (-1 game default) | Samplers are chosen per draw |

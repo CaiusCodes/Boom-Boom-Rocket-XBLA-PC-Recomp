@@ -811,8 +811,8 @@ void HlslShaderTranslator::ProcessTextureFetchInstruction(
       if (need_size) {
         Line("float2 tex_size; " + tex + ".GetDimensions(tex_size.x, tex_size.y);");
         // In guest texels: textures rendered by the GPU are at the resolution
-        // scale (bits 8-15 of the texture flags).
-        Line(Format("tex_size /= float(max((DrawWord(DW_TEXTURES + %uu * 4u + 3u) >> 8) & 0xFFu, 1u));",
+        // scale (bits 8-15 of the texture flags, in quarters).
+        Line(Format("tex_size /= float(max((DrawWord(DW_TEXTURES + %uu * 4u + 3u) >> 8) & 0xFFu, 1u)) * 0.25;",
                     binding));
         if (instr.attributes.unnormalized_coordinates) {
           Line("uv /= tex_size;");

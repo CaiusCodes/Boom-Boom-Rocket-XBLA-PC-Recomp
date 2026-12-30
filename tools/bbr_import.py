@@ -299,7 +299,7 @@ def has_required(folder):
 def pc_strings():
     with open(os.path.join(HERE, "pc-strings.txt"), encoding="utf-8-sig") as f:
         lines = [line for line in f.read().replace("\r\n", "\n").split("\n") if line]
-    if len(lines) != 199:
+    if len(lines) != 200:
         fail("pc-strings.txt is damaged. Extract the whole download again.")
     return lines
 

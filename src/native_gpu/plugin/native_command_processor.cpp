@@ -92,7 +92,13 @@ bool NativeCommandProcessor::SetupContext() {
   if (!shared_memory_->Initialize()) {
     return false;
   }
-  uint32_t scale = uint32_t(std::clamp(REXCVAR_GET(resolution_scale), 1, 3));
+  // resolution_scale, shared with Classic, takes whole multiples; 0.75x comes
+  // from the game's own setting, with resolution_scale at 1.
+  ResolutionScale scale =
+      ResolutionScale::Quarters(uint32_t(std::clamp(REXCVAR_GET(resolution_scale), 1, 3)) * 4);
+  if (scale.whole() == 1 && rex::cvar::Query<double>("bbr_render_scale") == 0.75) {
+    scale = ResolutionScale::Quarters(3);
+  }
   renderer_ = std::make_unique<NativeRenderer>(plume_device_.get(), plume_queue_.get(),
                                                compiler_.get(), shared_memory_.get(), scale);
   shared_memory_->SetRenderer(renderer_.get());
@@ -105,7 +111,7 @@ bool NativeCommandProcessor::SetupContext() {
     REXLOG_ERROR("Native renderer: output pass initialization failed");
     return false;
   }
-  REXLOG_INFO("Native renderer (Plume, Direct3D 12) ready at {}x", scale);
+  REXLOG_INFO("Native renderer (Plume, Direct3D 12) ready at {}x", scale.value());
   return true;
 }
 
@@ -214,12 +220,12 @@ void NativeCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontb
     return;
   }
   // The swap packet's size is in guest pixels; the texture may be larger.
-  uint32_t scale = renderer_->resolution_scale();
+  const ResolutionScale scale = renderer_->resolution_scale();
   if (frontbuffer_width) {
-    width = std::min(width, frontbuffer_width * scale);
+    width = std::min(width, scale.Size(frontbuffer_width));
   }
   if (frontbuffer_height) {
-    height = std::min(height, frontbuffer_height * scale);
+    height = std::min(height, scale.Size(frontbuffer_height));
   }
 
   rex::system::X_VIDEO_MODE video_mode;

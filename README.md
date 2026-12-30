@@ -27,7 +27,7 @@ Free and open-source.
 - **High frame rates:** 60 (default), 90, 120, 180 or 240 FPS, your display's refresh rate or Unlimited, with the same song speed and hit timing at any rate
 - **Display options:** V-Sync and an FPS counter
 - **Aspect ratio:** 16:9 (default), 4:3, or ultrawide 21:9 and 32:9, switching live
-- **Render scale:** 1x, 2x or 3x
+- **Render scale:** 1x, 2x or 3x, or 0.75x for weak graphics chips (Windows)
 - **Image quality:** FSR 1 or CAS upscaling, FXAA anti-aliasing and anisotropic filtering
 - **Low-end friendly:** integrated graphics are supported, with light default settings
 

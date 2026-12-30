@@ -4,7 +4,7 @@ param(
   [Parameter(Mandatory)][string]$GameDir,
   [Parameter(Mandatory)][string]$OutDir,
   [string]$Renderer = 'native',
-  [int]$Scale = 3,
+  [double]$Scale = 3,
   [bool]$VSync = $true,
   # frame_rate_limit: 60, 90, 120, ... ; -1 display; 0 unlimited.
   [int]$FrameRate = 60,
@@ -39,7 +39,7 @@ $toml = Join-Path $res 'boom_boom_rocket.toml'
 $set = [ordered]@{ fullscreen = 'false'; video_mode_width = "$Width"; video_mode_height = "$Height";
   bbr_aspect_ratio = '"16:9"'; vsync = $(if ($VSync) { 'true' } else { 'false' });
   show_fps = $(if ($ShowFps) { 'true' } else { 'false' }); bbr_render_scale = "$Scale";
-  resolution_scale = "$Scale"; bbr_renderer = "`"$Renderer`""; bbr_renderer_reset = "1"; frame_rate_limit = "$FrameRate" }
+  resolution_scale = "$([Math]::Max(1, [int]$Scale))"; bbr_renderer = "`"$Renderer`""; bbr_renderer_reset = "1"; frame_rate_limit = "$FrameRate" }
 foreach ($e in $ExtraToml) { $kv = $e.Split('=', 2); $set[$kv[0].Trim()] = $kv[1].Trim() }
 $lines = [Collections.Generic.List[string]](Get-Content $toml)
 foreach ($k in $set.Keys) {

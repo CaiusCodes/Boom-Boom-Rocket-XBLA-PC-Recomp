@@ -228,7 +228,7 @@ float LinearToGamma(float v) {
 float4 main(float4 pos : SV_Position) : SV_Target0 {
   // Words: 0 source texture index, 1 flags (1 swap red/blue, 2 to gamma,
   // 4 4x MSAA source stored twice as wide, 8 fill the half-pixel offset gap),
-  // 5 resolution scale, 2 exp multiplier, 3-4 source offset minus destination
+  // 5 resolution scale (1 below 1x), 2 exp multiplier, 3-4 source offset minus destination
   // offset (int), 6-7 left and top of the resolved area (host pixels).
   uint flags = Word(1u);
   int2 coord = int2(pos.xy);
@@ -245,6 +245,7 @@ float4 main(float4 pos : SV_Position) : SV_Target0 {
   if ((flags & 4u) != 0u) {
     // 4x MSAA source, stored twice as wide: guest pixel X has its two sample
     // columns at host columns 2X*s+i and (2X+1)*s+i (s = resolution scale).
+    // Below 1x two host columns also cover one destination column.
     // Average them (the two sample rows are already one host row).
     int s = int(max(Word(5u), 1u));
     int x = coord.x / s;
@@ -284,12 +285,12 @@ size_t NativeRenderer::PipelineKeyHash::operator()(const PipelineKey& key) const
 
 NativeRenderer::NativeRenderer(plume::RenderDevice* device, plume::RenderCommandQueue* queue,
                                ShaderCompiler* compiler, MemoryHost* memory_host,
-                               uint32_t resolution_scale)
+                               ResolutionScale resolution_scale)
     : device_(device),
       queue_(queue),
       compiler_(compiler),
       memory_host_(memory_host),
-      resolution_scale_(std::clamp(resolution_scale, 1u, 4u)) {}
+      resolution_scale_(resolution_scale) {}
 
 NativeRenderer::~NativeRenderer() { Shutdown(); }
 
@@ -858,7 +859,7 @@ NativeRenderer::RenderTarget* NativeRenderer::GetRenderTarget(uint32_t edram_bas
     uint32_t tiles_per_row = std::max(1u, (pitch + 79) / 80) * (wide ? 2u : 1u);
     uint32_t free_tiles = 2048u - std::min(edram_base & 0xFFFu, 2047u);
     uint32_t edram_rows = std::max(16u, free_tiles / tiles_per_row * 16u);
-    uint32_t host_rows = 16384u / std::max(1u, resolution_scale_) & ~15u;
+    uint32_t host_rows = 16384u * ResolutionScale::kOne / resolution_scale_.quarters & ~15u;
     height = std::min({height, edram_rows, host_rows});
   }
   auto it = render_targets_.find(key);
@@ -871,8 +872,8 @@ NativeRenderer::RenderTarget* NativeRenderer::GetRenderTarget(uint32_t edram_bas
   rt->guest_format = format;
   rt->guest_pitch = pitch;
   rt->guest_height = height;
-  rt->width = pitch * resolution_scale_;
-  rt->height = height * resolution_scale_;
+  rt->width = resolution_scale_.Size(pitch);
+  rt->height = resolution_scale_.Size(height);
   rt->format = is_depth ? kDepthFormat
                         : HostColorTargetFormat(xenos::ColorRenderTargetFormat(format));
   if (is_depth) {
@@ -1122,7 +1123,10 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
 
   draw_util::ViewportInfo viewport_info;
   // Direct3D 12 NDC has +Y up (origin_bottom_left), Vulkan +Y down.
-  draw_util::GetHostViewportInfo(regs, resolution_scale_ * msaa_x, resolution_scale_, !spirv_,
+  // The SDK's viewport takes whole multiples; below 1x it is scaled down after
+  // (viewport below), which leaves positions relative to it as they are.
+  const uint32_t whole_scale = resolution_scale_.whole();
+  draw_util::GetHostViewportInfo(regs, whole_scale * msaa_x, whole_scale, !spirv_,
                                  16384, 16384,
                                  false, depth_control, false, false,
                                  pixel_shader && pixel_shader->writes_depth(), viewport_info);
@@ -1223,7 +1227,7 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
   for (uint32_t i = 0; i < 2; ++i) {
     float extent = float(std::max(viewport_info.xy_extent[i], 1u));
     PackFloat(words, draw_word::kPointToNdc + i,
-              float(resolution_scale_ * (i ? 1u : msaa_x)) / extent);
+              float(whole_scale * (i ? 1u : msaa_x)) / extent);
   }
   for (uint32_t i = 0; i < 4; ++i) {
     auto color_info = regs.Get<reg::RB_COLOR_INFO>(reg::RB_COLOR_INFO::rt_register_indices[i]);
@@ -1234,7 +1238,7 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
     pixel_shader->GetInterpolatorInputMask(regs.Get<reg::SQ_PROGRAM_CNTL>(),
                                            regs.Get<reg::SQ_CONTEXT_MISC>(), param_gen_pos);
   }
-  PackFloat(words, draw_word::kResolutionScale, float(resolution_scale_));
+  PackFloat(words, draw_word::kResolutionScale, resolution_scale_.value());
   std::memcpy(&words[draw_word::kBoolConstants], &regs[XE_GPU_REG_SHADER_CONSTANT_BOOL_000_031],
               8 * 4);
   std::memcpy(&words[draw_word::kLoopConstants], &regs[XE_GPU_REG_SHADER_CONSTANT_LOOP_00],
@@ -1310,12 +1314,12 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
       // Fetch swizzle: 3 bits per component, same encoding as the shader.
       t[1] = fetch.swizzle;
       PackFloat(t, 2, std::ldexp(1.0f, fetch.exp_adjust));
-      // Bits 8-15: host texels per guest texel (textures rendered by the GPU
+      // Bits 8-15: host texels per guest texel, in quarters (textures rendered by the GPU
       // are at the resolution scale), for fetch offsets and unnormalized
       // coordinates, which are in guest texels.
       uint32_t texel_scale = !is_volume && resolved_.count(fetch.base_address << 12)
-                                 ? std::min(resolution_scale_, 255u)
-                                 : 1u;
+                                 ? resolution_scale_.quarters
+                                 : ResolutionScale::kOne;
       t[3] = (is_signed ? kTextureFlagSigned : 0u) | (is_gamma ? kTextureFlagGamma : 0u) |
              (texture_index ? kTextureFlagValid : 0u) | (is_volume ? kTextureFlagVolume : 0u) |
              (texel_scale << 8);
@@ -1488,8 +1492,11 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
     cl->setPipeline(pipeline);
     current_pipeline_ = pipeline;
   }
-  plume::RenderViewport viewport(float(viewport_info.xy_offset[0]), float(viewport_info.xy_offset[1]),
-                                 float(viewport_info.xy_extent[0]), float(viewport_info.xy_extent[1]),
+  const float fraction = resolution_scale_.fraction();
+  plume::RenderViewport viewport(float(viewport_info.xy_offset[0]) * fraction,
+                                 float(viewport_info.xy_offset[1]) * fraction,
+                                 float(viewport_info.xy_extent[0]) * fraction,
+                                 float(viewport_info.xy_extent[1]) * fraction,
                                  viewport_info.z_min, viewport_info.z_max);
   if (viewport.isEmpty()) {
     ++stats_.draws_skipped;
@@ -1499,17 +1506,16 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
   cl->setViewports(viewport);
   uint32_t rt_width = colors[0] ? colors[0]->width : depth->width;
   uint32_t rt_height = colors[0] ? colors[0]->height : depth->height;
-  plume::RenderRect rect(int32_t(std::min(scissor.offset[0] * resolution_scale_, rt_width)),
-                         int32_t(std::min(scissor.offset[1] * resolution_scale_, rt_height)),
-                         int32_t(std::min((scissor.offset[0] + scissor.extent[0]) * resolution_scale_, rt_width)),
-                         int32_t(std::min((scissor.offset[1] + scissor.extent[1]) * resolution_scale_, rt_height)));
+  plume::RenderRect rect(int32_t(std::min(resolution_scale_.Round(scissor.offset[0]), rt_width)),
+                         int32_t(std::min(resolution_scale_.Round(scissor.offset[1]), rt_height)),
+                         int32_t(std::min(resolution_scale_.Round(scissor.offset[0] + scissor.extent[0]), rt_width)),
+                         int32_t(std::min(resolution_scale_.Round(scissor.offset[1] + scissor.extent[1]), rt_height)));
   cl->setScissors(rect);
   {
     // Nothing outside the viewport is drawn, and the scissor is often left at
     // the whole surface.
-    int32_t top = std::max(rect.top, int32_t(viewport_info.xy_offset[1]));
-    int32_t bottom = int32_t(std::min(
-        int64_t(rect.bottom), int64_t(viewport_info.xy_offset[1]) + viewport_info.xy_extent[1]));
+    int32_t top = std::max(rect.top, int32_t(std::floor(viewport.y)));
+    int32_t bottom = std::min(rect.bottom, int32_t(std::ceil(viewport.y + viewport.height)));
     bool any_clears = false;
     for (uint32_t i = 0; i < color_count; ++i) {
       any_clears |= !colors[i]->pending_clears.empty();
@@ -1560,7 +1566,7 @@ bool NativeRenderer::Draw(const RegisterFile& regs, Shader* vertex_shader, Shade
   // Depth is D32 on the host: convert the guest 24-bit unorm units.
   cl->setDepthBias(polygon_offset * (1.0f / 16777215.0f) * 8388608.0f, 0.0f,
                    polygon_offset_scale * xenos::kPolygonOffsetScaleSubpixelUnit *
-                       float(resolution_scale_));
+                       resolution_scale_.value());
   SetDrawConstants(push);
   if (host_indices) {
     BindIndexBuffer(host_indices->format);
@@ -1659,10 +1665,10 @@ void NativeRenderer::ApplyDepthOnlyDrawToColor(const RegisterFile& regs, Shader*
       continue;
     }
     plume::RenderRect rect(
-        int32_t(std::min(scissor.offset[0] * resolution_scale_, rt->width)),
-        int32_t(std::min(scissor.offset[1] * resolution_scale_, rt->height)),
-        int32_t(std::min((scissor.offset[0] + scissor.extent[0]) * resolution_scale_, rt->width)),
-        int32_t(std::min((scissor.offset[1] + scissor.extent[1]) * resolution_scale_, rt->height)));
+        int32_t(std::min(resolution_scale_.Round(scissor.offset[0]), rt->width)),
+        int32_t(std::min(resolution_scale_.Round(scissor.offset[1]), rt->height)),
+        int32_t(std::min(resolution_scale_.Round(scissor.offset[0] + scissor.extent[0]), rt->width)),
+        int32_t(std::min(resolution_scale_.Round(scissor.offset[1] + scissor.extent[1]), rt->height)));
     if (TraceThisFrame()) {
       std::fprintf(stderr,
                    "[native_gpu] trace depth-only draw over color base %u fmt %u pitch %u: z %g "
@@ -1772,9 +1778,10 @@ bool NativeRenderer::Resolve(const RegisterFile& regs) {
                  uint32_t(regs.Get<reg::RB_COPY_DEST_PITCH>().copy_dest_pitch),
                  uint32_t(regs.Get<reg::RB_COPY_DEST_PITCH>().copy_dest_height));
   }
-  uint32_t scale = resolution_scale_;
-  plume::RenderRect host_rect(x0 * int32_t(scale), y0 * int32_t(scale), x1 * int32_t(scale),
-                              y1 * int32_t(scale));
+  const uint32_t scale = resolution_scale_.whole();
+  plume::RenderRect host_rect(
+      int32_t(resolution_scale_.Round(uint32_t(x0))), int32_t(resolution_scale_.Round(uint32_t(y0))),
+      int32_t(resolution_scale_.Round(uint32_t(x1))), int32_t(resolution_scale_.Round(uint32_t(y1))));
   // The same rectangle in the source render target.
   plume::RenderRect source_rect(host_rect.left * int32_t(msaa_x), host_rect.top,
                                 host_rect.right * int32_t(msaa_x), host_rect.bottom);
@@ -1905,8 +1912,8 @@ void NativeRenderer::ClearAliasedColorTargets(RenderTarget* source, uint32_t y0,
     if (row0 >= row1) {
       continue;
     }
-    plume::RenderRect rect(0, int32_t(row0 * resolution_scale_), int32_t(other->width),
-                           int32_t(row1 * resolution_scale_));
+    plume::RenderRect rect(0, int32_t(resolution_scale_.Round(row0)), int32_t(other->width),
+                           int32_t(resolution_scale_.Round(row1)));
     AddClear(other, rect, ClearColorFor(xenos::ColorRenderTargetFormat(other->guest_format), value));
   }
 }
@@ -2021,8 +2028,8 @@ NativeRenderer::ResolvedTexture* NativeRenderer::GetResolvedTexture(uint32_t add
   r->host_format = host_format;
   r->guest_width = guest_width;
   r->guest_height = guest_height;
-  r->width = guest_width * resolution_scale_;
-  r->height = guest_height * resolution_scale_;
+  r->width = resolution_scale_.Size(guest_width);
+  r->height = resolution_scale_.Size(guest_height);
   r->texture = device_->createTexture(plume::RenderTextureDesc::ColorTarget(
       r->width, r->height, host_format, plume::RenderMultisampling(), nullptr,
       plume::RenderTextureFlag::NONE));
