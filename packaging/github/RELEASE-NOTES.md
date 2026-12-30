@@ -5,7 +5,7 @@
 - **New: Graphics > Render Scale 0.75x** for weak graphics chips. The game is
   drawn at 960x540 instead of 1280x720, so the picture is a little softer. On
   the integrated GPU we test with, the graphics chip does about 35-40% less work
-  per frame in songs at 0.75x than at 1x, or about 20-25% less with Low Effects
+  per frame in songs at 0.75x than at 1x, or about 30% less with Low Effects
   already on.
 - 1x stays the default, and 1x, 2x and 3x look and run as before.
 - **Linux:** no changes in the game. 0.75x needs the Plume renderer, which is
@@ -32,8 +32,8 @@ graphics, sound, music or other game data.
   in the menus and two songs, in 16:9, 4:3 and 32:9, with Low Effects off and on.
   It was switched quickly between the other scales without a crash and is kept
   after a restart.
-- Steam Deck: the Linux build plays a song at normal speed, and Render Scale
-  starts at 1x.
+- Steam Deck: the Linux build passes its unit tests, imports a fresh copy, plays
+  a song, and Render Scale offers only 1x, 2x and 3x.
 - Updating over v0.9.3b kept saves, settings and imported assets on both.
 - 0.75x has not yet been tested on Intel graphics.
 - Executables are unsigned, so some antivirus programs may still flag them.
@@ -50,7 +50,7 @@ Supplied-file SHA-256 checksums are inside resources/SHA256SUMS.txt.
 ### Download SHA-256
 
 ```text
-SHA256-TO-FILL  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.3c.zip
-SHA256-TO-FILL  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.3c-linux-x86_64.tar.gz
-SHA256-TO-FILL  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.3c-Dependency-Source.zip
+1f198147c5945261b5bc66f1c1933028c89b1a0edccb438fac54ea98bed4f164  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.3c.zip
+43f3d7121d9307f573bea0d73433d1b9bef9da5a37635141fad541dcff45b1ec  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.3c-linux-x86_64.tar.gz
+63196b784ab6fd1e7b1f90569202a3364d1708221f114af10b07ba0543606bb3  Boom-Boom-Rocket-XBLA-PC-Recomp-v0.9.3c-Dependency-Source.zip
 ```
